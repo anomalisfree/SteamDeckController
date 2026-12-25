@@ -129,7 +129,6 @@ the Linux `hid-steam` driver, [BlueZ](https://www.bluez.org),
 [sc2-research](https://github.com/CouchTurtle/sc2-research),
 [steam-controller-stuff](https://github.com/iczero/steam-controller-stuff), HIDMaestro,
 Windecks and [sc26re](https://github.com/mwdmwd/sc26re).
-See also [Deck Pad](https://github.com/schiffy-gaming/deckpad), which has the same goal.
 
 This is an unofficial project, not affiliated with or endorsed by Valve. Steam, Steam Deck and
 Steam Controller are trademarks of Valve Corporation. The controller's USB identifiers are used
