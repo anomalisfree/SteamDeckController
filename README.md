@@ -92,7 +92,7 @@ of the real controller. The app talks to it over a local socket that only you ca
 Everything is plain Python from the standard library, plus GTK 4 for the window; SteamOS already
 has both, so nothing is added to the system image.
 
-Run the tests with `python3 -m unittest`. Pushing a `v*` tag builds a release.
+Run the tests with `python3 -m unittest`. `tools/build_release.sh` builds the files of a release.
 
 ## Credits
 

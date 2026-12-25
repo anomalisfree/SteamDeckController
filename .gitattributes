@@ -1,6 +1,5 @@
 * text=auto eol=lf
 *.png binary
-.github export-ignore
 tests export-ignore
 docs export-ignore
 tools export-ignore
