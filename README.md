@@ -83,6 +83,9 @@ Sending 250 reports per second over Bluetooth instead of 125 leaves the PC with 
 each interval: it was 5.6 ms old on average instead of 8 to 10 ms, not counting the constant part
 of the delay, which this measurement cannot see.
 
+The app's own window hardly matters: it uses under 1 % of one processor core while nothing moves.
+The Deck draws about 6 W from its battery at full brightness and 4.5 W with the screen off.
+
 ## Settings and command line
 
 More settings, with explanations, are in `/etc/steamdeck-controller.conf`. For example,

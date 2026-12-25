@@ -29,17 +29,14 @@ class Backlight:
         except (OSError, ValueError):
             return 0
 
-    def _write(self, name, value):
-        with open(f"{self._path}/{name}", "w") as f:
-            f.write(str(value))
-
     @property
     def raw(self):
         return self._read("brightness")
 
     @raw.setter
     def raw(self, value):
-        self._write("brightness", value)
+        with open(f"{self._path}/brightness", "w") as f:
+            f.write(str(value))
 
     def get(self):
         return (self.raw / self._max) ** 0.5
@@ -47,19 +44,13 @@ class Backlight:
     def set(self, level):
         self.raw = max(1, round(self._max * max(_LOWEST, min(1, level)) ** 2))
 
-    def lamp(self, on):
-        """Only root may do this, and not every panel obeys."""
-        try:
-            self._write("bl_power", 0 if on else 4)
-        except OSError:
-            pass
-
 
 class Dark:
     """Turns the screen's light off for as long as the window keeps asking.
 
     The service does it, so the light comes back even if the window dies; the
-    old brightness is kept in a file in case the service dies too.
+    old brightness is kept in a file in case the service dies too. Steam dims
+    and brightens an idle screen by itself, so the zero is set again and again.
     """
 
     def __init__(self, backlight=None, path=DARK, clock=time.monotonic):
@@ -86,8 +77,7 @@ class Dark:
             if not self.on:
                 with open(self._path, "w") as f:
                     f.write(str(self._light.raw))
-                self._light.raw = 0
-                self._light.lamp(False)
+            self._light.raw = 0
             self._until = self._clock() + _LEASE
 
     def check(self):
@@ -100,9 +90,7 @@ class Dark:
         try:
             with open(self._path) as f:
                 before = int(f.read())
-            self._light.lamp(True)
-            if self._light.raw == 0:  # else somebody has chosen another brightness
-                self._light.raw = before
+            self._light.raw = before
             os.unlink(self._path)
         except (OSError, ValueError) as e:
             log.warning("screen brightness: %s", e)

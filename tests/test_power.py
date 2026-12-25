@@ -24,7 +24,7 @@ class Screen(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = folder.name
-        put(self.root + "/panel", brightness=400, max_brightness=1000, bl_power=0)
+        put(self.root + "/panel", brightness=400, max_brightness=1000)
         self.light = Backlight(self.root)
         self.now = 0.0
 
@@ -56,12 +56,15 @@ class Screen(unittest.TestCase):
         self.assertFalse(self.dark().on)
         self.assertEqual(self.light.raw, 400)
 
-    def test_a_brightness_chosen_meanwhile_stays(self):
+    def test_steam_dims_an_idle_screen_meanwhile(self):
         dark = self.dark()
         dark.set(True)
-        self.light.raw = 77
+        self.light.raw = 30
+        dark.set(True)
+        self.assertEqual(self.light.raw, 0)
+        self.light.raw = 30
         dark.set(False)
-        self.assertEqual(self.light.raw, 77)
+        self.assertEqual(self.light.raw, 400)
 
     def test_no_panel(self):
         dark = Dark(Backlight(self.root + "/none"), self.root + "/saved")
