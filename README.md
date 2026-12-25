@@ -59,10 +59,14 @@ The Deck's USB-C port has to be allowed to act as a device, once:
 
 Measured on a Steam Deck LCD with SteamOS 3.9 and a Windows 11 PC. No reports were lost.
 
-| | Interval between reports |
-|---|---|
-| USB | 4 ms, as fast as the Deck's controls are read |
-| Bluetooth | 7.5 ms, the shortest connection interval of ordinary Bluetooth LE |
+| | Reports | How often the PC receives data |
+|---|---|---|
+| USB | 250 per second | every 4 ms, as fast as the Deck's controls are read |
+| Bluetooth | 250 per second | every 7.5 ms, the shortest interval of ordinary Bluetooth LE |
+
+Sending 250 reports per second over Bluetooth instead of 125 leaves the PC with a newer state in
+each interval: it was 5.6 ms old on average instead of 8 to 10 ms, not counting the constant part
+of the delay, which this measurement cannot see.
 
 ## Settings and command line
 
