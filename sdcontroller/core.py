@@ -11,6 +11,7 @@ from . import protocol as p
 from .i18n import describe
 from .lizard import Lizard
 from .protocol import Buttons as B
+from .stream import Streams
 
 log = logging.getLogger(__name__)
 
@@ -38,6 +39,7 @@ class Controller:
         self.active_at = clock()
         self._clock = clock
         self._seen = set()
+        self._streams = Streams(self._haptic, self._stream_status)
         self._ready = threading.Condition()
         self._lifecycle = threading.Lock()
         self._thread = None
@@ -61,7 +63,8 @@ class Controller:
         self._combo_since = None
         self._last_buttons = 0
         self._last_analog = (0,) * 10
-        self._tune = deque()  # (when, frequency, length) of the notes left to play
+        self._tunes = {}  # trackpad -> [(when, command)] still to be played
+        self._streams.reset()
 
     # --- lifecycle
 
@@ -186,9 +189,10 @@ class Controller:
             with self._ready:
                 self._enqueue([(p.REPORT_BATTERY, p.encode_battery(*self._battery()))])
                 self._ready.notify()
-        tune = self._tune  # the host's thread may put another one in its place
-        while tune and now >= tune[0][0]:
-            self._pad.command(p.deck_note(*tune.popleft()[1:]))
+        for tune in tuple(self._tunes.values()):
+            while tune and now >= tune[0][0]:
+                self._pad.command(tune.popleft()[1])
+        self._streams.tick(now)
         rumble = self._rumble if now < self._rumble_until else p.Rumble(0, 0)
         wanted = (rumble.left, rumble.right)
         if ((wanted != self._rumble_sent or any(wanted))
@@ -216,7 +220,10 @@ class Controller:
 
     def output(self, report_id, body):
         self._note(report_id, body[1:2] if report_id == p.OUT_SCRIPT else b"", body)
-        self._apply(p.decode_output(report_id, body))
+        if p.OUT_STREAM_CONFIG <= report_id <= p.OUT_STREAM_PART:
+            self._streams.output(report_id, body, self._clock())
+        else:
+            self._apply(p.decode_output(report_id, body))
 
     def _note(self, kind, detail, body):
         """Log each kind of request once, to see what a new Steam asks for."""
@@ -238,21 +245,28 @@ class Controller:
             self._rumble = effect
             self._rumble_until = self._clock() + _RUMBLE_TIMEOUT
         elif isinstance(effect, p.DeckHaptic):
-            try:
-                self._pad.command(effect.command)
-            except OSError as e:
-                log.debug("haptic command failed: %s", e)
+            self._haptic(effect.command)
         elif isinstance(effect, p.Tune):
             now = self._clock()
-            if effect.number == p.TUNE_IDENTIFY:
+            if effect.finding:
                 self.finding_until = now + _FINDING
-            self._tune = deque((now + start / 1000, *note)
-                               for start, *note in p.TUNES.get(effect.number, ()))
+            tune = deque((now + start / 1000, command)
+                         for start, command in p.tune_commands(effect))
+            # Another tune goes on only if it is on the other side
+            others = {pad: self._tunes.get(pad) for pad in (0, 1) if effect.pad == 1 - pad}
+            self._tunes = {pad: left for pad, left in others.items() if left}
+            self._tunes[effect.pad] = tune
         elif isinstance(effect, p.TurnOff):
             log.info("turned off by the host")
             self._on_release()
-        elif isinstance(effect, p.StreamRejected):
-            with self._ready:
-                self._enqueue([(p.REPORT_HAPTIC_STATUS,
-                                bytes((effect.actuator, 1 << 4, 0, 0, 0)))])
-                self._ready.notify()
+
+    def _haptic(self, command):
+        try:
+            self._pad.command(command)
+        except OSError as e:
+            log.debug("haptic command failed: %s", e)
+
+    def _stream_status(self, actuator, flags):
+        with self._ready:
+            self._enqueue([(p.REPORT_HAPTIC_STATUS, bytes((actuator, flags, 0, 0, 0)))])
+            self._ready.notify()

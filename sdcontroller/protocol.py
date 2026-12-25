@@ -33,6 +33,9 @@ OUT_TONE = 0x83
 OUT_SWEEP = 0x84
 OUT_SCRIPT = 0x85
 OUT_STREAM_CONFIG = 0x86
+OUT_STREAM_DATA = 0x87
+OUT_STREAM_STEREO = 0x88
+OUT_STREAM_PART = 0x89
 # Feature reports
 FEATURE_CONTROLLER = 0x01
 FEATURE_DONGLE = 0x02
@@ -54,6 +57,7 @@ CMD_TURN_OFF = 0x9F
 CMD_GET_STRING = 0xAE
 CMD_GET_WIRELESS_STATE = 0xB4
 CMD_PLAY_AUDIO = 0xB6
+CMD_SET_AUDIO_MAPPING = 0xC1
 CMD_HAPTIC = 0xEA
 CMD_RUMBLE = 0xEB
 
@@ -222,21 +226,17 @@ class DeckHaptic:
 
 @dataclass(frozen=True)
 class Tune:
-    """One of the tunes a controller hums with its haptics."""
+    """One of the tunes in a controller's memory, on the Deck's trackpad 0, 1 or both (2)."""
 
     number: int
+    pad: int = 2
+    gain: int = 0
+    finding: bool = False
 
 
 @dataclass(frozen=True)
 class TurnOff:
     """The host switches the controller off."""
-
-
-@dataclass(frozen=True)
-class StreamRejected:
-    """The host asked for PCM haptics, which the Deck cannot play."""
-
-    actuator: int
 
 
 # The Deck has two trackpad actuators; the controller also has two grip motors.
@@ -268,24 +268,64 @@ def deck_haptic(pad, kind, intensity=0, gain=0, freq=0, duration=0, lfo_freq=0,
     )
 
 
-# What the tunes sound like here, as (start in ms, frequency in Hz, length in ms).
-# Number 4 is for finding a controller; the others tell apart starting, turning
-# off, pairing and being paired.
+def deck_note(freq, duration, gain=6, pad=2):
+    return deck_haptic(pad, _DECK_TONE, gain=gain, freq=freq, duration=duration)
+
+
+def _notes(length, step, *notes):
+    """Notes of the same length, one every step ms: (frequency, gain) pairs."""
+    return tuple((i * step, freq, length, gain) for i, (freq, gain) in enumerate(notes))
+
+
+def _shift(start, notes):
+    return tuple((start + at, *rest) for at, *rest in notes)
+
+
+_HUM = ((0, 65, 200, -3),)
+_RING = tuple([(699, -3), (588, 0)] * 3)
+_CALL = _HUM + _shift(30, _notes(80, 61, *_RING)) + ((396, 65, 200, -3),) \
+    + _shift(516, _notes(80, 61, *_RING)) + ((882, 65, 200, -3),)
+
+# The tunes of the controller's firmware by number: (start in ms, frequency in Hz,
+# length in ms, gain in dB) or, for a sweep, (start, (from Hz, to Hz), length, gain).
+# The Deck's firmware has other ones. They were read from the controller's firmware
+# by the SC26re project.
 TUNES = {
-    0: ((0, 523, 110), (120, 784, 110)),
-    1: ((0, 784, 110), (120, 523, 110)),
-    2: ((0, 659, 110), (120, 659, 110)),
-    3: ((0, 523, 110), (120, 659, 110), (240, 1047, 110)),
-    # High notes to hear it and a deep one that shakes whatever it lies on
-    4: tuple((1000 * turn + start, *note) for turn in range(4) for start, *note in (
-        (0, 880, 110), (120, 1109, 110), (240, 1319, 110), (360, 1760, 110), (480, 110, 350))),
+    1: ((30, 588, 80, 0), (111, 699, 80, -3), (192, 882, 80, -3)),
+    2: ((30, 588, 80, 0), (111, 699, 80, -3), (192, 882, 80, -3), (273, 1176, 160, -22)),
+    3: _notes(80, 120, *[(900, 0), (985, 0)] * 2),
+    4: _notes(80, 120, *[(985, 0), (900, 0)] * 2),
+    5: _notes(80, 81, (882, -3), (699, -3), (588, 0)),
+    6: _notes(80, 81, (588, 0), (882, -3)),
+    7: _notes(80, 81, (882, -3), (588, 0)),
+    8: _notes(75, 150, (588, 0), (785, 0), (882, 0), (935, 0)),
+    9: _notes(75, 150, (588, 0), (935, 0), (882, 0), (785, 0)),
+    10: _notes(300, 300, *[((400, 1000), 0)] * 3),
+    11: ((0, (935, 588), 250, -6), (250, 50, 500, 0)),
+    # The telephone that finds a controller. It rings three times here, not once.
+    12: _CALL + _shift(1500, _CALL) + _shift(3000, _CALL),
+    13: _HUM + ((30, 440, 1600, -3), (1830, 440, 1600, -3)),
+    14: _HUM + _shift(30, _notes(70, 70, *[(620, -6), (500, -6)] * 7, (620, -6))),
+    15: _HUM + _shift(70, _notes(70, 70, *[(1000, -8), (1200, -8)] * 5, (1000, -8))),
+    # A recorded scream in the real one, for a controller that falls
+    16: ((0, (900, 1600), 200, 0), (200, (1600, 500), 700, 0)),
 }
-TUNE_IDENTIFY = 4
-_SCRIPT_IDENTIFY = 12  # what Steam's "Ping" plays; the Deck's firmware has no such script
+TUNE_FIND = 12
+_AUDIO_IDENTIFY = 4  # the slot, see SET_AUDIO_MAPPING
+_TUNE_GAIN = 6  # the Deck's motors are quieter than those in the grips
 
 
-def deck_note(freq, duration):
-    return deck_haptic(2, _DECK_TONE, gain=6, freq=freq, duration=duration)
+def tune_commands(tune):
+    """(start in ms, command for the Deck) of each note."""
+    out = []
+    for start, freq, length, gain in TUNES.get(tune.number, ()):
+        gain += tune.gain + _TUNE_GAIN
+        if isinstance(freq, tuple):
+            command = deck_haptic(tune.pad, _DECK_SWEEP, gain=gain, duration=length, sweep=freq)
+        else:
+            command = deck_note(freq, length, gain, tune.pad)
+        out.append((start, command))
+    return out
 
 
 def _click_intensity(gain):
@@ -316,12 +356,10 @@ def decode_output(report_id, body):
                                           duration=duration, sweep=(start, end)))
         if report_id == OUT_SCRIPT:
             side, script, gain = struct.unpack_from("<BBb", body)
-            if script == _SCRIPT_IDENTIFY:
-                return Tune(TUNE_IDENTIFY)
+            if script in TUNES:
+                return Tune(script, _HAPTIC_PAD.get(side, 2), gain, script == TUNE_FIND)
             return DeckHaptic(deck_haptic(_HAPTIC_PAD.get(side, 2), _DECK_SCRIPT,
                                           gain=gain, script=script))
-        if report_id == OUT_STREAM_CONFIG and body[0] == 2:
-            return StreamRejected(body[1])
     except (struct.error, IndexError):
         pass
     return None
@@ -345,6 +383,7 @@ class CommandChannel:
         self._clock = clock
         self._lock = threading.Lock()
         self._answer = bytes(FEATURE_SIZE)
+        self._tunes = b""  # the tune of each slot for CMD_PLAY_AUDIO
         self.reset()
 
     def reset(self):
@@ -412,8 +451,13 @@ class CommandChannel:
         elif command == CMD_RUMBLE and len(args) >= 7:
             _, _, left, right = struct.unpack_from("<BHHH", args)
             return Rumble(left, right)
+        elif command == CMD_SET_AUDIO_MAPPING:
+            self._tunes = args
         elif command == CMD_PLAY_AUDIO and args:
-            return Tune(args[0])
+            slot = args[0]
+            number = self._tunes[slot] if slot < len(self._tunes) else 0
+            if number in TUNES or slot == _AUDIO_IDENTIFY:
+                return Tune(number, finding=slot == _AUDIO_IDENTIFY)
         elif command == CMD_TURN_OFF:
             return TurnOff()
         # Everything else, firmware updates and calibration included, is only

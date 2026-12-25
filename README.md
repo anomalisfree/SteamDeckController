@@ -6,8 +6,9 @@ Steam on the PC sees a real Steam Controller: nothing has to be installed there.
 ![The app: the left trackpad turns on USB, the right one Bluetooth](docs/start.png)
 
 - Both sticks and trackpads, all buttons including L4/L5/R4/R5, analog triggers, gyro
-- Rumble and trackpad haptics, battery level
-- Steam can find it: *Ping* in Steam's controller settings makes the Deck play a tune and light up
+- Rumble, trackpad haptics and the controller's own tunes, battery level
+- Plays audio streams for the haptic motors, as notes
+- Steam can find it: *Ping* in Steam's controller settings makes the Deck ring and light up
 - Shows on the Deck which controls are in use, and how long its battery will last
 - Dark screen and automatic turning off to save the battery
 - Mouse and keyboard emulation while Steam is not running on the PC
@@ -102,11 +103,12 @@ Remove the app with `sudo /opt/steamdeck-controller/uninstall.sh`.
 ## Limits
 
 - The Deck has no grip sensors. A finger on a stick or trackpad counts as holding the grips.
-- Audio streams for the haptic motors are rejected. Ordinary rumble and clicks work.
+- The Deck's motors cannot play samples. An audio stream for them becomes one note per side every
+  40 ms, so effects can be felt but music is hardly recognisable. Notes below 110 Hz, which the
+  motors hardly play, are raised by one or two octaves.
 - Of the settings Steam stores in a controller, only those for haptics and the trackpads' own
   click reach the Deck's hardware.
-- Apart from the one for finding a controller, Steam's built-in haptic effects play only if the
-  Deck's firmware has them.
+- The recorded scream of a falling controller is only imitated.
 - Firmware updates and calibration are never passed on to the Deck's hardware.
 - The wireless Puck is not emulated.
 

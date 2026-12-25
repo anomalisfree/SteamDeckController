@@ -175,7 +175,7 @@ class Haptics(unittest.TestCase):
                              (0x82, struct.pack("<BBb", 1, 1, -3)),
                              (0x83, struct.pack("<BbHHHB", 3, 0, 200, 50, 0, 0)),
                              (0x84, struct.pack("<BbHHH", 4, 0, 50, 100, 400)),
-                             (0x85, struct.pack("<BBb", 5, 3, 0))):
+                             (0x85, struct.pack("<BBb", 5, 99, 0))):
             c = p.decode_output(report, body).command
             self.assertEqual(c[1], len(c) - 2)
 
@@ -247,20 +247,59 @@ class Core(unittest.TestCase):
             clock.now += 1
         self.assertEqual(released, [1])
 
-    def test_finding_plays_a_tune_and_ends(self):
+    def play(self, c, pad, clock, seconds):
+        """Run the timers; the haptic commands as (seconds, command)."""
+        start, out = clock.now, []
+        while clock.now < start + seconds:
+            c.tick()
+            out += [(clock.now - start, x) for x in pad.commands if x[0] == p.CMD_HAPTIC]
+            pad.commands.clear()
+            clock.now += 0.004
+        return out
+
+    def test_finding_rings_and_ends(self):
         c, pad, clock = controller()
         c.output(p.OUT_SCRIPT, bytes.fromhex("050c00"))  # what Steam sends
         self.assertTrue(c.finding)
-        for _ in range(700):
-            c.tick()
-            clock.now += 0.01
-        notes = [x for x in pad.commands if x[0] == p.CMD_HAPTIC]
-        self.assertEqual(notes, [p.deck_note(*note) for _, *note in p.TUNES[4]])
+        played = self.play(c, pad, clock, 7)
+        self.assertEqual([x for _, x in played],
+                         [x for _, x in p.tune_commands(p.Tune(p.TUNE_FIND))])
+        self.assertAlmostEqual(played[-1][0], 3.882, delta=0.01)
         self.assertFalse(c.finding)
-        c.feature_write(command(p.CMD_PLAY_AUDIO, b"\x0f"))  # an empty slot
-        c.feature_write(command(p.CMD_PLAY_AUDIO))
-        c.tick()
+        c.output(p.OUT_SCRIPT, bytes.fromhex("056300"))  # no such tune: up to the Deck
         self.assertFalse(c.finding)
+
+    def test_audio_slots(self):
+        c, pad, clock = controller()
+        c.feature_write(command(p.CMD_PLAY_AUDIO, b"\x05"))
+        self.assertEqual(self.play(c, pad, clock, 1), [])
+        c.feature_write(command(p.CMD_SET_AUDIO_MAPPING, bytes.fromhex("ffffffff030905ffffff")))
+        c.feature_write(command(p.CMD_PLAY_AUDIO, b"\x05"))
+        self.assertEqual([x for _, x in self.play(c, pad, clock, 1)],
+                         [x for _, x in p.tune_commands(p.Tune(9))])
+        self.assertFalse(c.finding)
+        c.feature_write(command(p.CMD_PLAY_AUDIO, b"\x04"))
+        self.assertTrue(c.finding)
+        for data in (b"", b"\x00", b"\xff"):
+            c.feature_write(command(p.CMD_PLAY_AUDIO, data))
+
+    def test_tunes_of_both_sides_play_together(self):
+        c, pad, clock = controller()
+        for side in (3, 4):
+            c.output(p.OUT_SCRIPT, bytes((side, 6, 0)))
+        self.assertEqual({x[2] for _, x in self.play(c, pad, clock, 0.05)}, {0, 1})
+        c.output(p.OUT_SCRIPT, bytes((3, 6, 0)))
+        c.output(p.OUT_SCRIPT, bytes((5, 7, 0)))  # both: replaces the others
+        self.assertEqual({x[2] for _, x in self.play(c, pad, clock, 0.5)}, {2})
+
+    def test_every_tune_is_playable(self):
+        for number in p.TUNES:
+            for pad, gain in ((0, -100), (1, 0), (2, 100)):
+                times = []
+                for at, x in p.tune_commands(p.Tune(number, pad, gain)):
+                    self.assertEqual((x[0], x[1], x[2]), (p.CMD_HAPTIC, len(x) - 2, pad))
+                    times.append(at)
+                self.assertEqual(times, sorted(times))
 
     def test_host_turns_the_controller_off(self):
         released = []
