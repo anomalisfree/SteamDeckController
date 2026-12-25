@@ -8,6 +8,7 @@ if [[ $EUID -ne 0 ]]; then
 fi
 home=$(getent passwd "${SUDO_USER:-deck}" | cut -d: -f6)
 
+timeout 30 /opt/steamdeck-controller/sdcontroller-cli off >/dev/null 2>&1 || true
 systemctl disable --now steamdeck-controller 2>/dev/null || true
 rm -f /etc/systemd/system/steamdeck-controller.service \
     /etc/atomic-update.conf.d/steamdeck-controller.conf \

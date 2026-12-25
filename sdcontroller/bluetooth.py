@@ -122,7 +122,9 @@ def restore_daemon(restart=True):
     try:
         _systemctl("daemon-reload")
         if restart:
-            _systemctl("restart", "bluetooth")
+            # Not waiting: when this service is being stopped, systemd restarts
+            # bluetooth only after that, and both would wait for each other.
+            _systemctl("--no-block", "restart", "bluetooth")
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("could not restore bluetoothd: %s", e)
 

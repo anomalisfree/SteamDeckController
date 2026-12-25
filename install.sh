@@ -12,6 +12,10 @@ target=/opt/steamdeck-controller
 owner=${SUDO_USER:-deck}
 home=$(getent passwd "$owner" | cut -d: -f6)
 
+if [[ -x $target/sdcontroller-cli ]]; then
+    # Version 1.0.0 needs a minute to stop while Bluetooth is on
+    timeout 30 "$target/sdcontroller-cli" off >/dev/null 2>&1 || true
+fi
 systemctl stop steamdeck-controller 2>/dev/null || true
 
 # Everything here belongs to root, because a root service runs it.

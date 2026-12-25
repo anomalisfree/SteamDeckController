@@ -244,3 +244,12 @@ class DaemonConfig(unittest.TestCase):
                      "MinAdvertisementInterval=48"):
             self.assertIn(line, text)
         self.assertEqual(text.count("[General]"), 1)
+
+    def test_restoring_does_not_wait_for_bluetooth(self):
+        """systemd would hold that restart back until this service has stopped."""
+        with tempfile.NamedTemporaryFile(delete=False) as dropin:
+            pass
+        with mock.patch.object(bt, "DROPIN", dropin.name), \
+                mock.patch.object(bt, "_systemctl") as systemctl:
+            bt.restore_daemon()
+        self.assertEqual(systemctl.call_args.args, ("--no-block", "restart", "bluetooth"))
