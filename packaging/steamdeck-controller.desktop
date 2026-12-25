@@ -1,0 +1,17 @@
+[Desktop Entry]
+Type=Application
+Name=Steam Deck Controller
+Comment=Use the Steam Deck as a Steam Controller for a PC
+Comment[de]=Das Steam Deck als Steam Controller für den PC verwenden
+Comment[es]=Usa la Steam Deck como Steam Controller para un PC
+Comment[fr]=Utiliser le Steam Deck comme Steam Controller pour PC
+Comment[ja]=Steam Deck を PC 用の Steam Controller として使う
+Comment[pl]=Używaj Steam Decka jako Steam Controllera do komputera
+Comment[pt]=Use o Steam Deck como Steam Controller para um PC
+Comment[ru]=Steam Deck как Steam Controller для ПК
+Comment[uk]=Steam Deck як Steam Controller для ПК
+Comment[zh]=将 Steam Deck 用作电脑的 Steam 控制器
+Exec=/opt/steamdeck-controller/sdcontroller-cli gui
+Icon=/opt/steamdeck-controller/assets/icon.png
+StartupWMClass=io.github.anomalisfree.SteamDeckController
+Categories=Game;

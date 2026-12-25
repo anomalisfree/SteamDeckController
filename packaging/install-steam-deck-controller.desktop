@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Steam Deck Controller
+Comment=Downloads and installs the latest version
+Exec=konsole --hold -e bash -c "curl -fsSL https://github.com/anomalisfree/SteamDeckController/releases/latest/download/get.sh | bash"
+Icon=system-software-install
+Terminal=false
+Categories=Utility;

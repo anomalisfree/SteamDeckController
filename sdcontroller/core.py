@@ -1,0 +1,212 @@
+"""The emulated controller: joins the Deck's controls to whichever transport
+currently has a host attached."""
+
+import logging
+import threading
+import time
+from collections import deque
+from dataclasses import replace
+
+from . import protocol as p
+from .i18n import describe
+from .lizard import Lizard
+from .protocol import Buttons as B
+
+log = logging.getLogger(__name__)
+
+_BATTERY_INTERVAL = 5.0
+_RUMBLE_INTERVAL = 0.05  # the Deck's firmware chokes on faster rumble updates
+_RUMBLE_TIMEOUT = 0.25   # hosts repeat rumble every 40-50 ms while it lasts
+_RELEASE_COMBO = B.STEAM | B.QAM
+_RELEASE_HOLD = 3.0
+_TOUCHES = B.LPAD_TOUCH | B.RPAD_TOUCH
+_MAX_QUEUE = 64
+
+
+class Controller:
+    def __init__(self, unit_serial, board_serial, pad, battery, on_release=None,
+                 on_activity=None, grip_touch="sticks", clock=time.monotonic):
+        self.channel = p.CommandChannel(unit_serial, board_serial, clock)
+        self._pad = pad
+        self._battery = battery
+        self._on_release = on_release or (lambda: None)
+        self._on_activity = on_activity or (lambda: None)
+        self._grip_touch = grip_touch
+        self._clock = clock
+        self._ready = threading.Condition()
+        self._lifecycle = threading.Lock()
+        self._thread = None
+        self._stop = threading.Event()
+        self.error = None
+        self._reset()
+
+    def _reset(self):
+        self._lizard = Lizard()
+        self._lizard_on = True
+        self._state = None
+        self._latched = 0
+        self._sequence = 0
+        self._queue = deque()
+        self._battery_due = 0.0
+        self._rumble = p.Rumble(0, 0)
+        self._rumble_sent = (0, 0)
+        self._rumble_sent_at = 0.0
+        self._rumble_until = 0.0
+        self._combo_since = None
+        self._last_buttons = 0
+
+    # --- lifecycle
+
+    @property
+    def attached(self):
+        return self._thread is not None
+
+    def attach(self):
+        """A host is listening: take over the Deck's controls."""
+        with self._lifecycle:
+            if self._thread:
+                return
+            self.channel.reset()
+            self._reset()
+            self._stop.clear()
+            self._thread = threading.Thread(target=self._run, name="pad", daemon=True)
+            self._thread.start()
+
+    def detach(self):
+        with self._lifecycle:
+            thread, self._thread = self._thread, None
+            if not thread:
+                return
+            self._stop.set()
+            thread.join()
+
+    def _run(self):
+        while not self._stop.is_set():
+            try:
+                self._pad.open()
+                self.error = None
+                while not self._stop.is_set():
+                    state = self._pad.read()
+                    if state is not None:
+                        self.process(state)
+                    self.tick()
+            except OSError as e:
+                # Suspending the Deck re-enumerates its controller: try again.
+                self.error = describe(e)
+                log.warning("Deck controller: %s", e)
+                self._stop.wait(1)
+            finally:
+                self._pad.close()
+
+    # --- Deck -> host
+
+    def process(self, state):
+        now = self._clock()
+        if state.buttons & _RELEASE_COMBO == _RELEASE_COMBO:
+            if self._combo_since is None:
+                self._combo_since = now
+            elif now - self._combo_since >= _RELEASE_HOLD:
+                self._combo_since = None
+                self._on_release()
+        else:
+            self._combo_since = None
+        if state.buttons != self._last_buttons:
+            self._last_buttons = state.buttons
+            self._on_activity()
+
+        imu = self.channel.imu_mode
+        self._pad.set_imu_mode(imu)
+        lizard_on = self.channel.lizard
+        state = replace(
+            state,
+            buttons=state.buttons | self._grips(state.buttons),
+            accel=state.accel if imu & p.IMU_ACCEL else (0, 0, 0),
+            gyro=state.gyro if imu & p.IMU_GYRO else (0, 0, 0),
+            quat=state.quat if imu & p.IMU_QUATERNION else (0, 0, 0, 0),
+            timestamp_us=state.timestamp_us if imu else 0,
+        )
+        with self._ready:
+            if lizard_on:
+                self._enqueue(self._lizard.update(state))
+            elif self._lizard_on:
+                self._enqueue(self._lizard.release())
+            self._lizard_on = lizard_on
+            self._state = state
+            # Keep a press until it is sent, so a tap shorter than one polling
+            # interval still arrives. A lifted finger has no position to keep.
+            self._latched |= state.buttons & ~_TOUCHES
+            self._ready.notify()
+
+    def _grips(self, buttons):
+        """The Deck has no grip sensors, so derive them from the thumbs."""
+        if self._grip_touch == "always":
+            return B.LGRIP_TOUCH | B.RGRIP_TOUCH
+        grips = 0
+        if self._grip_touch == "sticks":
+            if buttons & (B.LSTICK_TOUCH | B.LPAD_TOUCH):
+                grips |= B.LGRIP_TOUCH
+            if buttons & (B.RSTICK_TOUCH | B.RPAD_TOUCH):
+                grips |= B.RGRIP_TOUCH
+        return grips
+
+    def _enqueue(self, reports):
+        self._queue.extend(reports)
+        while len(self._queue) > _MAX_QUEUE:
+            self._queue.popleft()
+
+    def tick(self):
+        """Timers: battery reports and rumble upkeep."""
+        now = self._clock()
+        if now >= self._battery_due:
+            self._battery_due = now + _BATTERY_INTERVAL
+            with self._ready:
+                self._enqueue([(p.REPORT_BATTERY, p.encode_battery(*self._battery()))])
+                self._ready.notify()
+        rumble = self._rumble if now < self._rumble_until else p.Rumble(0, 0)
+        wanted = (rumble.left, rumble.right)
+        if ((wanted != self._rumble_sent or any(wanted))
+                and now - self._rumble_sent_at >= _RUMBLE_INTERVAL):
+            self._rumble_sent, self._rumble_sent_at = wanted, now
+            self._pad.command(p.deck_rumble(*wanted))
+
+    def next_report(self, timeout, bluetooth=False):
+        """The next (report ID, body) for the host, or None."""
+        with self._ready:
+            if not self._queue and self._state is None:
+                self._ready.wait(timeout)
+            if self._queue:
+                return self._queue.popleft()
+            if self._state is None:
+                return None
+            state = replace(self._state, buttons=self._state.buttons | self._latched)
+            self._state, self._latched = None, 0
+            sequence = self._sequence
+            self._sequence = (sequence + 1) & 0xFF
+        return (p.REPORT_STATE_BLE if bluetooth else p.REPORT_STATE,
+                p.encode_state(state, sequence, quaternion=not bluetooth))
+
+    # --- host -> Deck
+
+    def output(self, report_id, body):
+        self._apply(p.decode_output(report_id, body))
+
+    def feature_write(self, body):
+        self._apply(self.channel.write(body))
+
+    def feature_read(self):
+        return self.channel.read()
+
+    def _apply(self, effect):
+        if isinstance(effect, p.Rumble):
+            self._rumble = effect
+            self._rumble_until = self._clock() + _RUMBLE_TIMEOUT
+        elif isinstance(effect, p.DeckHaptic):
+            try:
+                self._pad.command(effect.command)
+            except OSError as e:
+                log.debug("haptic command failed: %s", e)
+        elif isinstance(effect, p.StreamRejected):
+            with self._ready:
+                self._enqueue([(p.REPORT_HAPTIC_STATUS,
+                                bytes((effect.actuator, 1 << 4, 0, 0, 0)))])
+                self._ready.notify()
