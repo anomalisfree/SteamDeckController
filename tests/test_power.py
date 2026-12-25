@@ -62,9 +62,9 @@ class Screen(unittest.TestCase):
         self.light.raw = 30
         dark.set(True)
         self.assertEqual(self.light.raw, 0)
-        self.light.raw = 30
+        self.light.raw = 600  # Steam noticed the touch first
         dark.set(False)
-        self.assertEqual(self.light.raw, 400)
+        self.assertEqual(self.light.raw, 600)
 
     def test_no_panel(self):
         dark = Dark(Backlight(self.root + "/none"), self.root + "/saved")

@@ -90,7 +90,10 @@ class Dark:
         try:
             with open(self._path) as f:
                 before = int(f.read())
-            self._light.raw = before
+            # A touch also makes Steam undo its own dimming. If it was faster,
+            # its brightness is right, and ours may be the dimmed one.
+            if self._light.raw == 0:
+                self._light.raw = before
             os.unlink(self._path)
         except (OSError, ValueError) as e:
             log.warning("screen brightness: %s", e)
