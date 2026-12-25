@@ -25,13 +25,15 @@ _MAX_QUEUE = 64
 
 class Controller:
     def __init__(self, unit_serial, board_serial, pad, battery, on_release=None,
-                 on_activity=None, grip_touch="sticks", clock=time.monotonic):
+                 on_activity=None, grip_touch="sticks", show=None, clock=time.monotonic):
         self.channel = p.CommandChannel(unit_serial, board_serial, clock)
         self._pad = pad
         self._battery = battery
         self._on_release = on_release or (lambda: None)
         self._on_activity = on_activity or (lambda: None)
-        self._grip_touch = grip_touch
+        self.grip_touch = grip_touch
+        self._show = show or (lambda state: None)
+        self.active_at = clock()
         self._clock = clock
         self._ready = threading.Condition()
         self._lifecycle = threading.Lock()
@@ -110,6 +112,8 @@ class Controller:
                 self._on_release()
         else:
             self._combo_since = None
+        if state.buttons or state.ltrigger > 1000 or state.rtrigger > 1000:
+            self.active_at = now
         if state.buttons != self._last_buttons:
             self._last_buttons = state.buttons
             self._on_activity()
@@ -136,13 +140,14 @@ class Controller:
             # interval still arrives. A lifted finger has no position to keep.
             self._latched |= state.buttons & ~_TOUCHES
             self._ready.notify()
+        self._show(state)
 
     def _grips(self, buttons):
         """The Deck has no grip sensors, so derive them from the thumbs."""
-        if self._grip_touch == "always":
+        if self.grip_touch == "always":
             return B.LGRIP_TOUCH | B.RGRIP_TOUCH
         grips = 0
-        if self._grip_touch == "sticks":
+        if self.grip_touch == "sticks":
             if buttons & (B.LSTICK_TOUCH | B.LPAD_TOUCH):
                 grips |= B.LGRIP_TOUCH
             if buttons & (B.RSTICK_TOUCH | B.RPAD_TOUCH):

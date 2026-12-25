@@ -2,10 +2,26 @@
 
 import configparser
 import hashlib
+import json
+import logging
+import os
 
 CONFIG = "/etc/steamdeck-controller.conf"
 STATE_DIR = "/var/lib/steamdeck-controller"
 SOCKET = "/run/sdcontroller/control.sock"
+LIVE = "/run/sdcontroller/live"
+DARK = "/run/sdcontroller/brightness"
+
+log = logging.getLogger(__name__)
+
+# What can be chosen in the window; the first choice is the default
+CHOICES = {
+    "grip": ("sticks", "always", "off"),
+    "start": ("off", "last"),       # connect when the window opens
+    "idle": (30, 60, 0, 15),        # minutes without input until turning off
+    "dim": (5, 10, 0, 1),           # minutes without a touch until the screen goes dark
+    "last": ("off", "usb", "bluetooth"),
+}
 
 
 class Config:
@@ -18,6 +34,39 @@ class Config:
         self.grip_touch = section.get("grip_touch", "sticks")
         self.bluetooth_rate = max(30, min(250, int(section.get("bluetooth_rate", "250"))))
         self.keep_awake = section.get("keep_awake", "yes").lower() in ("yes", "true", "1", "on")
+
+
+class Settings:
+    """The choices made in the window, kept over restarts."""
+
+    def __init__(self, path=STATE_DIR + "/settings.json", **defaults):
+        self._path = path
+        self.values = {name: choices[0] for name, choices in CHOICES.items()}
+        try:
+            with open(path) as f:
+                saved = dict(json.load(f))
+        except (OSError, ValueError, TypeError):
+            saved = {}
+        for name, value in {**defaults, **saved}.items():
+            if name in CHOICES and value in CHOICES[name]:
+                self.values[name] = value
+
+    def __getitem__(self, name):
+        return self.values[name]
+
+    def set(self, name, value):
+        if value not in CHOICES[name]:
+            raise ValueError(value)
+        if self.values[name] == value:
+            return
+        self.values = {**self.values, name: value}
+        try:
+            os.makedirs(os.path.dirname(self._path), exist_ok=True)
+            with open(self._path + ".new", "w") as f:
+                json.dump(self.values, f)
+            os.replace(self._path + ".new", self._path)
+        except OSError as e:
+            log.warning("settings are not saved: %s", e)
 
 
 def serials(seed=None):

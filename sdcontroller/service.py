@@ -8,12 +8,15 @@ import queue
 import signal
 import socket
 import threading
+import time
 
 from . import bluetooth, deck, usb
 from .awake import KeepAwake
-from .config import SOCKET, STATE_DIR, Config, serials
+from .config import SOCKET, STATE_DIR, Config, Settings, serials
 from .core import Controller
 from .i18n import Problem, describe, message
+from .live import Writer
+from .power import Dark
 
 log = logging.getLogger("sdcontroller")
 
@@ -25,6 +28,9 @@ class Service:
         self._config = config
         self._unit_serial, board_serial = serials()
         self._awake = KeepAwake() if config.keep_awake else None
+        self._settings = Settings(grip=config.grip_touch)
+        self._dark = Dark()
+        self._since = time.monotonic()
         self._commands = queue.Queue()
         self._transport = None
         self._mode = "off"
@@ -34,7 +40,7 @@ class Service:
             self._unit_serial, board_serial, deck.DeckPad(), deck.battery,
             on_release=lambda: self._commands.put(("mode", "off")),
             on_activity=self._awake.activity if self._awake else None,
-            grip_touch=config.grip_touch)
+            grip_touch=self._settings["grip"], show=Writer(config.user).write)
 
     def run(self):
         for number in (signal.SIGTERM, signal.SIGINT):
@@ -47,13 +53,27 @@ class Service:
         if self._config.autostart in MODES[1:]:
             self._commands.put(("mode", self._config.autostart))
         while True:
-            command, value = self._commands.get()
+            try:
+                command, value = self._commands.get(timeout=1)
+            except queue.Empty:
+                self._watch()
+                continue
             if command == "quit":
                 self._switch("off")
                 break
             self._switch(value)
+        self._dark.set(False)
         if self._awake:
             self._awake.close()
+
+    def _watch(self):
+        """Every second: the screen's light and turning off when unused."""
+        self._dark.check()
+        minutes = self._settings["idle"]
+        used = max(self._since, self._controller.active_at)
+        if self._mode != "off" and minutes and time.monotonic() - used > minutes * 60:
+            log.info("unused for %d minutes", minutes)
+            self._switch("off")
 
     def _switch(self, mode):
         self._busy = True
@@ -64,8 +84,11 @@ class Service:
                 transport.stop()
                 self._controller.detach()
             self._mode = mode
+            self._since = time.monotonic()
             if mode == "off":
+                self._dark.set(False)
                 return
+            self._settings.set("last", mode)
             if mode == "usb":
                 transport = usb.UsbTransport(self._controller, self._unit_serial)
             else:
@@ -91,6 +114,8 @@ class Service:
             else message("switching" if self._busy else "off"),
             "error": self._error or self._controller.error,
             "serial": self._unit_serial,
+            "dark": self._dark.on,
+            "settings": self._settings.values,
         }
 
     def handle(self, request):
@@ -108,6 +133,14 @@ class Service:
             if not isinstance(self._transport, bluetooth.BluetoothTransport):
                 raise Problem("need_bluetooth")
             self._transport.set_rate(max(30, min(250, int(request["value"]))))
+        elif command == "set":
+            try:
+                self._settings.set(request["name"], request["value"])
+            except (KeyError, ValueError, TypeError):
+                raise Problem("bad_request") from None
+            self._controller.grip_touch = self._settings["grip"]
+        elif command == "dark":  # has to be repeated while it is wanted
+            self._dark.set(bool(request.get("value")))
         elif command != "status":
             raise Problem("bad_request")
         return self.status()

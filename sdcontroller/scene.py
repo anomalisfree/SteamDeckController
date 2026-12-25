@@ -2,6 +2,9 @@
 
 The controller itself is the interface. Its left trackpad turns on USB, the
 right one Bluetooth, and the round button above them turns both off.
+
+The window is one still picture plus SPRITES, small pictures that live() puts
+on top of it. So the window redraws nothing while the controls move.
 """
 
 import math
@@ -14,6 +17,7 @@ gi.require_version("PangoCairo", "1.0")
 from gi.repository import Pango, PangoCairo  # noqa: E402
 
 from .i18n import text  # noqa: E402
+from .protocol import Buttons as B  # noqa: E402
 
 WIDTH, HEIGHT = 1280, 800
 CENTER, SCALE = (640, 427), 0.665
@@ -21,6 +25,11 @@ BLUE, WHITE, GREY, RED = (0.10, 0.62, 1), (0.93, 0.95, 0.97), (0.56, 0.61, 0.67)
 PAD_X, PAD_Y, PAD_HALF, PAD_TILT = 232, 94, 120, math.radians(10)
 GUIDE_Y, GUIDE_R = -222, 45
 PAIR = (640, 652, 205, 30)  # center, half width, half height
+
+CARD_W, CARD_H = 106, 37  # half sizes
+CARDS = {"grip": (128, 330), "start": (128, 420), "idle": (128, 510),
+         "brightness": (1152, 330), "dim": (1152, 420), "dark": (1152, 510)}
+SLIDER = (1152, 344, 88)  # center, half length
 
 _FACE = (("Y", 0, -1), ("B", 1, 0), ("A", 0, 1), ("X", -1, 0))
 
@@ -42,7 +51,15 @@ def hit(x, y, pairing):
         return "off"
     if pairing and abs(x - PAIR[0]) <= PAIR[2] and abs(y - PAIR[1]) <= PAIR[3]:
         return "pair"
+    for name, (cx, cy) in CARDS.items():
+        if abs(x - cx) <= CARD_W and abs(y - cy) <= CARD_H:
+            return name
     return None
+
+
+def slide(x):
+    """The brightness a point of the slider stands for."""
+    return max(0.0, min(1.0, (x - SLIDER[0] + SLIDER[2]) / (2 * SLIDER[2])))
 
 
 # --- primitives
@@ -83,8 +100,9 @@ def _glow(cr, x, y, inner, outer, color, strength):
     cr.fill()
 
 
-def write(cr, string, x, y, size, color=WHITE, weight=400, width=None, spacing=0, align="center"):
-    """Text centered on y; returns its (width, height)."""
+def write(cr, string, x, y, size, color=WHITE, weight=400, width=None, spacing=0, align="center",
+          fit=None):
+    """Text centered on y, made smaller to fit a width; returns its (width, height)."""
     layout = PangoCairo.create_layout(cr)
     font = Pango.FontDescription("Noto Sans")
     font.set_absolute_size(size * Pango.SCALE)
@@ -100,7 +118,9 @@ def write(cr, string, x, y, size, color=WHITE, weight=400, width=None, spacing=0
         layout.set_wrap(Pango.WrapMode.WORD_CHAR)
         layout.set_alignment(Pango.Alignment.CENTER)
     w, h = layout.get_pixel_size()
-    left = x - (width or w) / 2 if align == "center" else x
+    if fit and w > fit:
+        return write(cr, string, x, y, size * fit / w * 0.99, color, weight, width, spacing, align)
+    left = x - (width or w) / 2 if align == "center" else x - w if align == "right" else x
     cr.move_to(left, y - h / 2)
     cr.set_source_rgb(*color)
     PangoCairo.show_layout(cr, layout)
@@ -179,17 +199,11 @@ def _raised(cr, y0, y1, light=0.21):
     cr.stroke()
 
 
-def _pad(cr, side, active, focus, pulse):
+def _pad(cr, side, active, focus):
     half = PAD_HALF
     cr.save()
     cr.translate(side * PAD_X, PAD_Y)
     cr.rotate(-side * PAD_TILT)
-    if active:
-        for i in range(12):
-            _box(cr, 0, 0, half + 2, half + 2, 32)
-            cr.set_line_width(8 + 7 * i)
-            cr.set_source_rgba(*BLUE, 0.035 + 0.045 * pulse)
-            cr.stroke()
     _box(cr, 0, 0, half + 5, half + 5, 37)
     cr.set_source(_gradient(0, -half, 0, half, (0, (0.03, 0.033, 0.037)), (1, (0.26, 0.27, 0.29))))
     cr.fill()
@@ -219,7 +233,15 @@ def _stick(cr, x, y):
     cr.fill()
 
 
-def controller(cr, active=None, focus=None, light=0.0, pulse=1.0):
+def _bumper(cr, side):
+    cr.new_path()
+    cr.move_to(side * 256, -380)
+    cr.curve_to(side * 262, -424, side * 300, -420, side * 340, -416)
+    cr.curve_to(side * 410, -408, side * 448, -380, side * 456, -330)
+    cr.close_path()
+
+
+def controller(cr, active=None, focus=None, light=0.0):
     """light: how bright the round button shines, 0 to 1."""
     cr.save()
     cr.translate(0, 14)
@@ -228,10 +250,7 @@ def controller(cr, active=None, focus=None, light=0.0, pulse=1.0):
     cr.fill()
     cr.restore()
     for side in (-1, 1):  # bumpers, behind the body
-        cr.move_to(side * 256, -380)
-        cr.curve_to(side * 262, -424, side * 300, -420, side * 340, -416)
-        cr.curve_to(side * 410, -408, side * 448, -380, side * 456, -330)
-        cr.close_path()
+        _bumper(cr, side)
         _raised(cr, -420, -330, 0.17)
     _outline(cr)
     cr.set_source(_gradient(0, -394, 0, 414, (0, (0.235, 0.245, 0.26)), (0.5, (0.155, 0.163, 0.175)),
@@ -252,8 +271,8 @@ def controller(cr, active=None, focus=None, light=0.0, pulse=1.0):
     cr.curve_to(440, 130, 455, 250, 463, 352)
     cr.stroke()
 
-    _pad(cr, -1, active == "usb", focus == "usb", pulse)
-    _pad(cr, 1, active == "bluetooth", focus == "bluetooth", pulse)
+    _pad(cr, -1, active == "usb", focus == "usb")
+    _pad(cr, 1, active == "bluetooth", focus == "bluetooth")
     _stick(cr, -173, -134)
     _stick(cr, 173, -134)
 
@@ -291,8 +310,6 @@ def controller(cr, active=None, focus=None, light=0.0, pulse=1.0):
     _circle(cr, 0, -312, 5)
     cr.set_source_rgb(*(0.25 + (c - 0.25) * light for c in WHITE))
     cr.fill()
-    if light:
-        _glow(cr, 0, GUIDE_Y, GUIDE_R * 0.8, GUIDE_R * 2.2, BLUE, 0.8 * light * pulse)
     _circle(cr, 0, GUIDE_Y, GUIDE_R)
     _raised(cr, GUIDE_Y - GUIDE_R, GUIDE_Y + GUIDE_R)
     _circle(cr, 0, GUIDE_Y, GUIDE_R)
@@ -300,6 +317,186 @@ def controller(cr, active=None, focus=None, light=0.0, pulse=1.0):
     cr.set_source_rgb(*(WHITE if focus == "off"
                         else tuple(0.36 + (c - 0.36) * light for c in (0.55, 0.82, 1))))
     cr.stroke()
+
+
+def glow(cr, active=None, light=0.0):
+    """The light around the active trackpad and the round button."""
+    for side, name in ((-1, "usb"), (1, "bluetooth")):
+        if active != name:
+            continue
+        cr.save()
+        # Around the pad and the stick, not over them
+        cr.rectangle(-900, -600, 1800, 1200)
+        _circle(cr, side * 173, -134, 92)
+        cr.set_fill_rule(cairo.FillRule.EVEN_ODD)
+        cr.clip()
+        cr.translate(side * PAD_X, PAD_Y)
+        cr.rotate(-side * PAD_TILT)
+        cr.rectangle(-900, -900, 1800, 1800)
+        _box(cr, 0, 0, PAD_HALF + 6, PAD_HALF + 6, 38)
+        cr.clip()
+        for i in range(12):
+            _box(cr, 0, 0, PAD_HALF + 2, PAD_HALF + 2, 32)
+            cr.set_line_width(8 + 7 * i)
+            cr.set_source_rgba(*BLUE, 0.08)
+            cr.stroke()
+        cr.restore()
+    if light:
+        cr.save()
+        cr.rectangle(-200, GUIDE_Y - 200, 400, 400)
+        _circle(cr, 0, GUIDE_Y, GUIDE_R + 2)
+        cr.set_fill_rule(cairo.FillRule.EVEN_ODD)
+        cr.clip()
+        cr.set_fill_rule(cairo.FillRule.WINDING)
+        _glow(cr, 0, GUIDE_Y, GUIDE_R * 0.8, GUIDE_R * 2.2, BLUE, 0.8 * light)
+        cr.restore()
+
+
+# --- the controls in use: small pictures around their own origin
+
+def _lit(cr):
+    """Light up the path."""
+    cr.set_source_rgba(*BLUE, 0.42)
+    cr.fill_preserve()
+    cr.set_line_width(5)
+    cr.set_source_rgb(0.55, 0.82, 1)
+    cr.stroke()
+
+
+def _disc(r):
+    def draw(cr):
+        _circle(cr, 0, 0, r)
+        _lit(cr)
+    return -r - 4, -r - 4, r + 4, r + 4, draw
+
+
+def _bar(half):
+    def draw(cr):
+        _pill(cr, 0, 0, half, 17)
+        _lit(cr)
+    return -half - 4, -21, half + 4, 21, draw
+
+
+def _arm(cr):
+    _box(cr, 0, 0, 28, 28, 5)
+    _lit(cr)
+
+
+def _well(cr):
+    _circle(cr, 0, 0, 82)
+    cr.set_source_rgb(0.045, 0.048, 0.053)
+    cr.fill()
+
+
+def _cap(ring, fill):
+    def draw(cr):
+        cr.save()
+        cr.translate(0, 4)
+        _circle(cr, 0, -4, 66)
+        cr.set_source(_gradient(0, -70, 0, 62, (0, (0.29, 0.30, 0.32)), (1, (0.09, 0.095, 0.105))))
+        cr.fill()
+        _circle(cr, 0, -4, 53)
+        cr.set_source(_gradient(0, -57, 0, 49, (0, (0.10, 0.105, 0.115)), (1, (0.21, 0.22, 0.235))))
+        cr.fill()
+        if fill:
+            _circle(cr, 0, -4, 60)
+            _lit(cr)
+        elif ring:
+            _circle(cr, 0, -4, 60)
+            cr.set_line_width(6)
+            cr.set_source_rgb(*BLUE)
+            cr.stroke()
+        cr.restore()
+    return -70, -70, 70, 70, draw
+
+
+def _finger(strong):
+    def draw(cr):
+        _glow(cr, 0, 0, 0, 44, BLUE, 1.0 if strong else 0.6)
+        _circle(cr, 0, 0, 22 if strong else 14)
+        cr.set_source_rgb(*(WHITE if strong else (0.55, 0.82, 1)))
+        cr.fill()
+    return -46, -46, 46, 46, draw
+
+
+def _shoulder(side):
+    def draw(cr):
+        cr.save()
+        _outline(cr)  # the body stays in front
+        cr.rectangle(-700, -500, 1400, 1000)
+        cr.set_fill_rule(cairo.FillRule.EVEN_ODD)
+        cr.clip()
+        _bumper(cr, side)
+        _lit(cr)
+        cr.restore()
+    return (min(side * 250, side * 462), -428, max(side * 250, side * 462), -326, draw)
+
+
+def _grip(side):
+    def draw(cr):
+        cr.move_to(side * 535, -112)
+        cr.curve_to(side * 562, -10, side * 582, 110, side * 582, 205)
+        cr.curve_to(side * 582, 290, side * 548, 352, side * 500, 382)
+        cr.set_line_cap(cairo.LineCap.ROUND)
+        cr.set_line_width(10)
+        cr.set_source_rgba(*BLUE, 0.9)
+        cr.stroke()
+    return (min(side * 490, side * 592), -122, max(side * 490, side * 592), 392, draw)
+
+
+def _pull(cr):
+    _pill(cr, 0, 0, TRIGGER[2], 8)
+    cr.set_source_rgb(*BLUE)
+    cr.fill()
+
+
+TRIGGER = (352, -450, 100)  # center, half length
+_BACK = ((B.L4, "L4", -1, 120), (B.L5, "L5", -1, 190), (B.R4, "R4", 1, 120), (B.R5, "R5", 1, 190))
+
+SPRITES = {  # name: left, top, right, bottom, how to draw it
+    "face": _disc(36), "guide": _disc(GUIDE_R), "arm": (-32, -32, 32, 32, _arm),
+    "bar": _bar(38), "wide": _bar(48), "back": _bar(38), "well": (-84, -84, 84, 84, _well),
+    "cap": _cap(False, False), "cap_touch": _cap(True, False), "cap_click": _cap(True, True),
+    "finger": _finger(False), "finger_click": _finger(True),
+    "shoulder_l": _shoulder(-1), "shoulder_r": _shoulder(1),
+    "grip_l": _grip(-1), "grip_r": _grip(1), "pull": (-102, -10, 102, 10, _pull),
+}
+_PRESSED = (
+    *((getattr(B, name), "face", 367 + dx * 68, -222 + dy * 68) for name, dx, dy in _FACE),
+    (B.UP, "arm", -367, -282), (B.DOWN, "arm", -367, -162),
+    (B.LEFT, "arm", -427, -222), (B.RIGHT, "arm", -307, -222),
+    (B.VIEW, "bar", -212, -306), (B.MENU, "bar", 212, -306), (B.QAM, "wide", 0, 94),
+    (B.STEAM, "guide", 0, GUIDE_Y), (B.L1, "shoulder_l", 0, 0), (B.R1, "shoulder_r", 0, 0),
+    (B.LGRIP_TOUCH, "grip_l", 0, 0), (B.RGRIP_TOUCH, "grip_r", 0, 0),
+    *((bit, "back", side * 522, y) for bit, _, side, y in _BACK),
+)
+
+
+def live(state):
+    """Where each sprite goes for a live.Live, as (name, x, y, visible part) tuples."""
+    items = [(name, x, y, 1.0) for bit, name, x, y in _PRESSED if state.buttons & bit]
+    for side, pull in ((-1, state.ltrigger), (1, state.rtrigger)):
+        part = round(pull / 32767 * 50) / 50
+        if part > 0:
+            items.append(("pull", side * TRIGGER[0], TRIGGER[1], part))
+    for side, x, y, touch, click in (
+            (-1, state.lx, state.ly, B.LSTICK_TOUCH, B.L3),
+            (1, state.rx, state.ry, B.RSTICK_TOUCH, B.R3)):
+        name = ("cap_click" if state.buttons & click
+                else "cap_touch" if state.buttons & touch else "cap")
+        dx, dy = round(x / 32767 * 26), round(-y / 32767 * 26)
+        if name != "cap" or abs(dx) > 1 or abs(dy) > 1:
+            items.append(("well", side * 173, -134, 1.0))
+            items.append((name, side * 173 + dx, -138 + dy, 1.0))
+    for side, x, y, touch, click in (
+            (-1, state.lpad_x, state.lpad_y, B.LPAD_TOUCH, B.LPAD_CLICK),
+            (1, state.rpad_x, state.rpad_y, B.RPAD_TOUCH, B.RPAD_CLICK)):
+        if state.buttons & (touch | click):
+            x, y, a = x / 32767 * (PAD_HALF - 14), -y / 32767 * (PAD_HALF - 14), -side * PAD_TILT
+            items.append(("finger_click" if state.buttons & click else "finger",
+                          round(side * PAD_X + x * math.cos(a) - y * math.sin(a)),
+                          round(PAD_Y + x * math.sin(a) + y * math.cos(a)), 1.0))
+    return items
 
 
 def button(cr, name, x, y, r):
@@ -327,8 +524,110 @@ def transform(width, height):
     return scale, (width - WIDTH * scale) / 2, (height - HEIGHT * scale) / 2
 
 
+def _card(cr, name, label, value, focus):
+    x, y = CARDS[name]
+    _box(cr, x, y, CARD_W, CARD_H, 14)
+    cr.set_source_rgba(1, 1, 1, 0.055)
+    cr.fill_preserve()
+    cr.set_line_width(2)
+    cr.set_source_rgba(*WHITE, 0.95 if focus == name else 0.10)
+    cr.stroke()
+    if value is None:
+        write(cr, label, x, y, 17, WHITE, 600, fit=CARD_W * 2 - 20)
+        return
+    write(cr, label, x, y - 15, 14, GREY, 500, fit=CARD_W * 2 - 20)
+    if value:
+        write(cr, value, x, y + 11, 18, WHITE, 600, fit=CARD_W * 2 - 20)
+
+
+def _side(cr, view, lang):
+    """The settings on both sides and the battery."""
+    chosen, focus = view["settings"], view["focus"]
+    minutes = {name: text("ui_minutes", lang, n=chosen[name]) if chosen[name]
+               else text("ui_never", lang) for name in ("idle", "dim")}
+    _card(cr, "grip", text("ui_grip", lang), text(f"ui_grip_{chosen['grip']}", lang), focus)
+    _card(cr, "start", text("ui_start", lang), text(f"ui_start_{chosen['start']}", lang), focus)
+    _card(cr, "idle", text("ui_idle", lang), minutes["idle"], focus)
+    if view["brightness"] is not None:
+        _card(cr, "brightness", text("ui_brightness", lang), "", focus)
+        x, y, half = SLIDER
+        knob = x - half + 2 * half * view["brightness"]
+        for right, color in ((x + half, (0.23, 0.25, 0.28)), (knob, BLUE)):
+            cr.set_line_width(8)
+            cr.set_line_cap(cairo.LineCap.ROUND)
+            cr.move_to(x - half, y)
+            cr.line_to(max(right, x - half + 0.1), y)
+            cr.set_source_rgb(*color)
+            cr.stroke()
+        cr.set_line_cap(cairo.LineCap.BUTT)
+        _circle(cr, knob, y, 10)
+        cr.set_source_rgb(*WHITE)
+        cr.fill()
+        _card(cr, "dim", text("ui_dim", lang), minutes["dim"], focus)
+        _card(cr, "dark", text("ui_dark", lang), None, focus)
+        write(cr, text("ui_wake", lang), CARDS["dark"][0], CARDS["dark"][1] + 52, 13, GREY, 400,
+              fit=CARD_W * 2)
+
+    percent, charging, hours = view["battery"]
+    color = RED if percent <= 15 and not charging else WHITE
+    _box(cr, 1226, 42, 20, 10, 4)
+    cr.set_line_width(2)
+    cr.set_source_rgb(*color)
+    cr.stroke()
+    cr.rectangle(1248, 38, 3, 8)
+    cr.rectangle(1209, 35, 34 * percent / 100, 14)
+    cr.fill()
+    if charging:
+        for points in ((1229, 31), (1219, 44), (1226, 44), (1223, 53), (1233, 40), (1226, 40)):
+            cr.line_to(*points)
+        cr.close_path()
+        cr.set_source_rgb(0.05, 0.06, 0.08)
+        cr.set_line_width(3)
+        cr.stroke_preserve()
+        cr.set_source_rgb(1, 0.85, 0.3)
+        cr.fill()
+    left = 1196 - write(cr, f"{percent}%", 1196, 42, 20, color, 700, align="right")[0]
+    if hours is not None and not charging:
+        whole, rest = divmod(round(hours * 60), 60)
+        write(cr, text("ui_left", lang, h=whole, m=rest), left - 14, 42, 16, GREY, 500, align="right")
+
+
+def _to_controller(cr):
+    cr.translate(*CENTER)
+    cr.scale(SCALE, SCALE)
+
+
+def light(view):
+    """(active trackpad, brightness of the round button) for glow()."""
+    mode = view["mode"]
+    return (None if mode == "off" else mode,
+            1.0 if view["connected"] else 0.6 if mode != "off" else 0.0)
+
+
 def window(cr, width, height, view, lang="en"):
-    """view: mode, message, error, connected, busy, pair, focus, gamepad, pulse."""
+    """The whole window at once, for pictures of it; the window itself keeps the layers."""
+    still(cr, width, height, view, lang)
+    scale, x, y = transform(width, height)
+    cr.save()
+    cr.translate(x, y)
+    cr.scale(scale, scale)
+    _to_controller(cr)
+    glow(cr, *light(view))
+    for name, x, y, part in live(view["live"]) if view.get("live") else ():
+        left, top, right, bottom, draw = SPRITES[name]
+        cr.save()
+        cr.translate(x, y)
+        cr.rectangle(left, top, (right - left) * part, bottom - top)
+        cr.clip()
+        draw(cr)
+        cr.restore()
+    cr.restore()
+
+
+def still(cr, width, height, view, lang="en"):
+    """Everything that does not move. view: mode, message, error, connected, busy, pair, focus,
+    gamepad, settings, brightness, battery."""
+    cr.save()
     background(cr, width, height)
     scale, x, y = transform(width, height)
     cr.translate(x, y)
@@ -344,12 +643,20 @@ def window(cr, width, height, view, lang="en"):
         write(cr, headline, 640, 98, 32, BLUE if connected else WHITE, 700, width=1160)
 
     cr.save()
-    cr.translate(*CENTER)
-    cr.scale(SCALE, SCALE)
-    waiting = mode != "off" and not connected
-    pulse = view["pulse"] if waiting or view["busy"] else 1.0
-    controller(cr, None if mode == "off" else mode, view["focus"],
-               1.0 if connected else 0.6 if waiting else 0.0, pulse)
+    _to_controller(cr)
+    active, shine = light(view)
+    controller(cr, active, view["focus"], shine)
+    if connected:  # what the front does not show: triggers and the buttons on the back
+        for side in (-1, 1):
+            _pill(cr, side * TRIGGER[0], TRIGGER[1], TRIGGER[2], 8)
+            cr.set_source_rgb(0.20, 0.22, 0.25)
+            cr.fill()
+        for _, name, side, y in _BACK:
+            _pill(cr, side * 522, y, 38, 17)
+            cr.set_line_width(2)
+            cr.set_source_rgba(1, 1, 1, 0.16)
+            cr.stroke()
+            write(cr, name, side * 522, y, 20, GREY, 600)
     for name, side, label in (("usb", -1, text("ui_usb", lang)), ("bluetooth", 1, "Bluetooth")):
         color = WHITE if mode in ("off", name) else GREY
         _icon(cr, name, side * PAD_X, PAD_Y - 26, 92, BLUE if mode == name else color)
@@ -375,6 +682,8 @@ def window(cr, width, height, view, lang="en"):
         for name, label in (("A", text("ui_select", lang)), ("B", text("ui_exit", lang))):
             button(cr, name, left + 14, 772, 14)
             left += 38 + write(cr, label, left + 36, 772, 17, GREY, 500, align="left")[0] + 26
+    _side(cr, view, lang)
+    cr.restore()
 
 
 # --- Steam library artwork
@@ -390,6 +699,7 @@ def _hero(cr, x, y, scale):
     cr.translate(x, y)
     cr.scale(scale, scale)
     controller(cr, light=1.0)
+    glow(cr, light=1.0)
     _icon(cr, "usb", -PAD_X, PAD_Y, 125, BLUE)
     _icon(cr, "bluetooth", PAD_X, PAD_Y, 125, BLUE)
     cr.restore()
@@ -407,6 +717,7 @@ def _icon_art(cr, w, h):
     cr.translate(128, 128)
     cr.scale(0.186, 0.186)
     controller(cr, light=1.0)
+    glow(cr, light=1.0)
     for side in (-1, 1):
         cr.save()
         cr.translate(side * PAD_X, PAD_Y)

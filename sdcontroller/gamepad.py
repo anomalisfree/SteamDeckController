@@ -17,6 +17,7 @@ class Gamepad:
     def __init__(self):
         self._pads = {}
         self._pushed = {}
+        self._others = set()
 
     def __bool__(self):
         return bool(self._pads)
@@ -26,6 +27,9 @@ class Gamepad:
             if path in self._pads:
                 continue
             try:
+                known = path, os.stat(path).st_ctime_ns
+                if known in self._others:
+                    continue
                 fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_CLOEXEC)
             except OSError:
                 continue
@@ -37,6 +41,7 @@ class Gamepad:
             if gamepad:
                 self._pads[path] = fd
             else:
+                self._others.add(known)
                 os.close(fd)
 
     def actions(self):

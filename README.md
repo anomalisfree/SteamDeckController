@@ -7,6 +7,8 @@ Steam on the PC sees a real Steam Controller: nothing has to be installed there.
 
 - Both sticks and trackpads, all buttons including L4/L5/R4/R5, analog triggers, gyro
 - Rumble and trackpad haptics, battery level
+- Shows on the Deck which controls are in use, and how long its battery will last
+- Dark screen and automatic turning off to save the battery
 - Mouse and keyboard emulation while Steam is not running on the PC
 - Works in desktop mode and game mode, with artwork for your Steam library
 - In your system's language: English, Deutsch, Español, Français, 日本語, Polski, Português,
@@ -55,6 +57,19 @@ The Deck's USB-C port has to be allowed to act as a device, once:
 2. Setup Utility → Advanced → USB Configuration → **USB Dual Role Device: DRD**.
 3. Save and start the Deck, connect it to the PC with a USB-C data cable, and tap **USB cable**.
 
+## In the app
+
+![Connected: the controls in use light up](docs/connected.png)
+
+Tap a setting to change it:
+
+- **Holding the grips:** what the PC is told about the grip sensors, which the Deck does not have.
+  *When touched*: a finger on a stick or trackpad counts as holding that side.
+- **When the app opens:** wait, or connect the way you did last time.
+- **Turn off if unused:** gives the controls back after a time without input, so the Deck can sleep.
+- **Brightness** of the Deck's screen.
+- **Screen off if untouched**, or right now. The controls keep working; a touch wakes the screen.
+
 ## Performance
 
 Measured on a Steam Deck LCD with SteamOS 3.9 and a Windows 11 PC. No reports were lost.
@@ -70,7 +85,7 @@ of the delay, which this measurement cannot see.
 
 ## Settings and command line
 
-Settings, with explanations, are in `/etc/steamdeck-controller.conf`. For example,
+More settings, with explanations, are in `/etc/steamdeck-controller.conf`. For example,
 `autostart = bluetooth` turns Bluetooth on when the Deck starts.
 
 ```

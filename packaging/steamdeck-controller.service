@@ -7,6 +7,8 @@ WorkingDirectory=/opt/steamdeck-controller
 ExecStart=/usr/bin/python3 -m sdcontroller service
 Restart=on-failure
 RestartSec=2
+# A busy Deck must not delay the controls
+Nice=-10
 TimeoutStopSec=60
 
 [Install]
