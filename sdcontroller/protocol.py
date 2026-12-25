@@ -53,12 +53,16 @@ CMD_HAPTIC_PULSE = 0x8F
 CMD_TURN_OFF = 0x9F
 CMD_GET_STRING = 0xAE
 CMD_GET_WIRELESS_STATE = 0xB4
+CMD_PLAY_AUDIO = 0xB6
 CMD_HAPTIC = 0xEA
 CMD_RUMBLE = 0xEB
 
 SETTING_LIZARD_MODE = 9
 SETTING_IMU_MODE = 48
 SETTING_WATCHDOG = 71
+# Settings the Deck's own controller has as well: how hard a trackpad has to be
+# pressed for the click it makes by itself, and the strength of its haptics.
+PASSED_SETTINGS = (52, 53, 70, 76, 79)
 IMU_QUATERNION, IMU_ACCEL, IMU_GYRO = 0x04, 0x08, 0x10
 
 # Without a refresh of "lizard mode off" the controller falls back to being a
@@ -206,6 +210,7 @@ def encode_battery(percent, charging, millivolts=0):
 class Rumble:
     left: int
     right: int
+    gains: tuple = (0, 0)  # dB
 
 
 @dataclass(frozen=True)
@@ -213,6 +218,18 @@ class DeckHaptic:
     """A ready-made feature command for the Deck's own controller."""
 
     command: bytes
+
+
+@dataclass(frozen=True)
+class Tune:
+    """One of the tunes a controller hums with its haptics."""
+
+    number: int
+
+
+@dataclass(frozen=True)
+class TurnOff:
+    """The host switches the controller off."""
 
 
 @dataclass(frozen=True)
@@ -236,8 +253,10 @@ def deck_pulse(pad, on_us, off_us, count):
     return struct.pack("<BBBHHHB", CMD_HAPTIC_PULSE, 8, pad, on_us, off_us, count, 0)
 
 
-def deck_rumble(left, right):
-    return struct.pack("<BBBHHHbb", CMD_RUMBLE, 9, 0, 0, left, right, 2, 0)
+def deck_rumble(left, right, gains=(0, 0)):
+    # Without gains from the host, the ones Linux uses for the Deck
+    gains = [_clamp(gain, -24, 6) for gain in gains] if any(gains) else (2, 0)
+    return struct.pack("<BBBHHHbb", CMD_RUMBLE, 9, 0, 0, left, right, *gains)
 
 
 def deck_haptic(pad, kind, intensity=0, gain=0, freq=0, duration=0, lfo_freq=0,
@@ -249,6 +268,26 @@ def deck_haptic(pad, kind, intensity=0, gain=0, freq=0, duration=0, lfo_freq=0,
     )
 
 
+# What the tunes sound like here, as (start in ms, frequency in Hz, length in ms).
+# Number 4 is for finding a controller; the others tell apart starting, turning
+# off, pairing and being paired.
+TUNES = {
+    0: ((0, 523, 110), (120, 784, 110)),
+    1: ((0, 784, 110), (120, 523, 110)),
+    2: ((0, 659, 110), (120, 659, 110)),
+    3: ((0, 523, 110), (120, 659, 110), (240, 1047, 110)),
+    # High notes to hear it and a deep one that shakes whatever it lies on
+    4: tuple((1000 * turn + start, *note) for turn in range(4) for start, *note in (
+        (0, 880, 110), (120, 1109, 110), (240, 1319, 110), (360, 1760, 110), (480, 110, 350))),
+}
+TUNE_IDENTIFY = 4
+_SCRIPT_IDENTIFY = 12  # what Steam's "Ping" plays; the Deck's firmware has no such script
+
+
+def deck_note(freq, duration):
+    return deck_haptic(2, _DECK_TONE, gain=6, freq=freq, duration=duration)
+
+
 def _click_intensity(gain):
     return 1 if gain <= -8 else 2 if gain <= -5 else 3 if gain <= 0 else 4
 
@@ -257,8 +296,8 @@ def decode_output(report_id, body):
     """Translate a haptic output report; None if there is nothing to do."""
     try:
         if report_id == OUT_RUMBLE:
-            _, _, left, _, right, _ = struct.unpack_from("<BHHbHb", body)
-            return Rumble(left, right)
+            _, _, left, left_gain, right, right_gain = struct.unpack_from("<BHHbHb", body)
+            return Rumble(left, right, (left_gain, right_gain))
         if report_id == OUT_PULSE:
             side, on_us, off_us, count = struct.unpack_from("<BHHH", body)
             return DeckHaptic(deck_pulse(_PULSE_PAD.get(side, 2), on_us, off_us, count))
@@ -277,6 +316,8 @@ def decode_output(report_id, body):
                                           duration=duration, sweep=(start, end)))
         if report_id == OUT_SCRIPT:
             side, script, gain = struct.unpack_from("<BBb", body)
+            if script == _SCRIPT_IDENTIFY:
+                return Tune(TUNE_IDENTIFY)
             return DeckHaptic(deck_haptic(_HAPTIC_PAD.get(side, 2), _DECK_SCRIPT,
                                           gain=gain, script=script))
         if report_id == OUT_STREAM_CONFIG and body[0] == 2:
@@ -308,6 +349,7 @@ class CommandChannel:
 
     def reset(self):
         self._settings = dict(SETTING_DEFAULTS)
+        self.passed = ()  # PASSED_SETTINGS that the host has changed
         self._mappings = True
         self._refreshed = self._clock()
 
@@ -353,6 +395,9 @@ class CommandChannel:
                 self._settings[setting] = value
                 if setting == SETTING_LIZARD_MODE:
                     self._mappings = bool(value)
+            self.passed = tuple(
+                (setting, self._settings[setting]) for setting in PASSED_SETTINGS
+                if self._settings[setting] != SETTING_DEFAULTS[setting])
             self._refreshed = self._clock()
         elif command == CMD_CLEAR_MAPPINGS:
             self._mappings = False
@@ -367,6 +412,10 @@ class CommandChannel:
         elif command == CMD_RUMBLE and len(args) >= 7:
             _, _, left, right = struct.unpack_from("<BHHH", args)
             return Rumble(left, right)
+        elif command == CMD_PLAY_AUDIO and args:
+            return Tune(args[0])
+        elif command == CMD_TURN_OFF:
+            return TurnOff()
         # Everything else, firmware updates and calibration included, is only
         # acknowledged: nothing a host writes may alter the Deck's controller.
         return None

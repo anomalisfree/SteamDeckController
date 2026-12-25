@@ -6,7 +6,7 @@ class FakePad:
     """Stands in for DeckPad; samples are pushed by the test."""
 
     def __init__(self):
-        self.commands, self.imu, self.opened, self.closed = [], None, 0, 0
+        self.commands, self.imu, self.settings, self.opened, self.closed = [], None, (), 0, 0
         self.sample = None
         self._gate = threading.Event()
 
@@ -25,6 +25,9 @@ class FakePad:
 
     def set_imu_mode(self, mode):
         self.imu = mode
+
+    def set_settings(self, settings):
+        self.settings = settings
 
 
 def deck_report(bits=(), **values):

@@ -98,6 +98,26 @@ class StateReport(unittest.TestCase):
                          [1, 2, 4])
 
 
+class DeckSettings(unittest.TestCase):
+    def sent(self, pad):
+        out = []
+        pad.command = out.append
+        pad._endpoint, pad._fd = 0x81, 0
+        pad._ioctl = lambda *_: 0
+        pad.read()
+        return out
+
+    def test_defaults_come_back_only_when_a_setting_goes(self):
+        pad = deck.DeckPad()
+        pad.set_settings(((52, -1), (76, -9)))
+        first = self.sent(pad)
+        self.assertEqual(first[-1][-6:], struct.pack("<BhBh", 52, -1, 76, -9))
+        self.assertNotIn(bytes((p.CMD_LOAD_DEFAULTS, 0)), first)
+        self.assertEqual(self.sent(pad), [])
+        pad.set_settings(((52, -1),))
+        self.assertEqual(self.sent(pad)[0], bytes((p.CMD_LOAD_DEFAULTS, 0)))
+
+
 class Commands(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
@@ -147,6 +167,7 @@ class Haptics(unittest.TestCase):
     def test_rumble(self):
         self.assertEqual(p.decode_output(0x80, struct.pack("<BHHbHb", 0, 0, 1000, 0, 2000, 0)),
                          p.Rumble(1000, 2000))
+        self.assertEqual(p.deck_rumble(1, 2, (-6, 9))[-2:], bytes((250, 6)))
         self.assertEqual(p.deck_rumble(1, 2), bytes.fromhex("eb09000000010002000200"))
 
     def test_trackpad_effects_are_valid_deck_commands(self):
@@ -225,6 +246,47 @@ class Core(unittest.TestCase):
             c.process(PadState(buttons=B.STEAM | B.QAM))
             clock.now += 1
         self.assertEqual(released, [1])
+
+    def test_finding_plays_a_tune_and_ends(self):
+        c, pad, clock = controller()
+        c.output(p.OUT_SCRIPT, bytes.fromhex("050c00"))  # what Steam sends
+        self.assertTrue(c.finding)
+        for _ in range(700):
+            c.tick()
+            clock.now += 0.01
+        notes = [x for x in pad.commands if x[0] == p.CMD_HAPTIC]
+        self.assertEqual(notes, [p.deck_note(*note) for _, *note in p.TUNES[4]])
+        self.assertFalse(c.finding)
+        c.feature_write(command(p.CMD_PLAY_AUDIO, b"\x0f"))  # an empty slot
+        c.feature_write(command(p.CMD_PLAY_AUDIO))
+        c.tick()
+        self.assertFalse(c.finding)
+
+    def test_host_turns_the_controller_off(self):
+        released = []
+        c, _, _ = controller(on_release=lambda: released.append(1))
+        c.feature_write(command(p.CMD_TURN_OFF, b"off!"))
+        self.assertEqual(released, [1])
+
+    def test_haptic_settings_reach_the_deck(self):
+        c, pad, _ = controller()
+        c.feature_write(command(p.CMD_SET_SETTINGS, setting(52, -1) + setting(76, -3) + setting(45, 9)))
+        c.process(PadState())
+        self.assertEqual(pad.settings, ((52, -1),))
+        c.feature_write(command(p.CMD_LOAD_DEFAULTS))
+        c.process(PadState())
+        self.assertEqual(pad.settings, ())
+
+    def test_only_use_counts_as_activity(self):
+        c, _, clock = controller()
+        c.process(PadState(buttons=B.A))
+        start = clock.now
+        for x in (100, 900, -900):  # held button, a stick that shivers
+            clock.now += 1
+            c.process(PadState(buttons=B.A, lx=x))
+        self.assertEqual(c.active_at, start)
+        c.process(PadState(buttons=B.A, lx=9000))
+        self.assertEqual(c.active_at, clock.now)
 
     def test_attach_detach(self):
         c, pad, _ = controller()

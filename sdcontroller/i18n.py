@@ -17,6 +17,7 @@ ENGLISH = {
     "bt_pairing": "On your PC, add the Bluetooth device “{name}” ({seconds} s)",
     "bt_waiting": "Waiting for your paired PC",
     "bt_restarting": "Restarting Bluetooth…",
+    "finding": "Your PC is looking for this controller",
     "bt_no_adapter": "Bluetooth is missing or turned off",
     "bt_power": "Bluetooth does not turn on: {detail}",
     "need_bluetooth": "Turn on Bluetooth first",
@@ -57,7 +58,7 @@ _TEXTS = {
 Подключено к ПК по USB|Ожидание ПК|USB-порт занят другим устройством
 Включите в BIOS: USB Dual Role Device = DRD|Ошибка USB: {detail}
 Подключено к ПК по Bluetooth|На ПК добавьте Bluetooth-устройство «{name}» ({seconds} с)
-Ожидание сопряжённого ПК|Перезапуск Bluetooth…|Bluetooth не найден или выключен
+Ожидание сопряжённого ПК|Перезапуск Bluetooth…|ПК ищет этот контроллер|Bluetooth не найден или выключен
 Bluetooth не включается: {detail}|Сначала включите Bluetooth
 Встроенный контроллер Deck не найден|Фоновая служба не запущена ({detail})
 Неизвестная команда|Ошибка|{detail}|Как подключиться?|USB-кабель|Выключить
@@ -72,7 +73,7 @@ Bluetooth не включается: {detail}|Сначала включите Bl
 Підключено до ПК через USB|Очікування ПК|USB-порт зайнятий іншим пристроєм
 Увімкніть у BIOS: USB Dual Role Device = DRD|Помилка USB: {detail}
 Підключено до ПК через Bluetooth|На ПК додайте Bluetooth-пристрій «{name}» ({seconds} с)
-Очікування сполученого ПК|Перезапуск Bluetooth…|Bluetooth не знайдено або вимкнено
+Очікування сполученого ПК|Перезапуск Bluetooth…|ПК шукає цей контролер|Bluetooth не знайдено або вимкнено
 Bluetooth не вмикається: {detail}|Спершу увімкніть Bluetooth
 Вбудований контролер Deck не знайдено|Фонова служба не запущена ({detail})
 Невідома команда|Помилка|{detail}|Як підключитися?|USB-кабель|Вимкнути
@@ -87,7 +88,7 @@ Bluetooth не вмикається: {detail}|Спершу увімкніть Bl
 Połączono z komputerem przez USB|Oczekiwanie na komputer|Port USB jest zajęty przez inne urządzenie
 Ustaw w BIOS-ie: USB Dual Role Device = DRD|Błąd USB: {detail}
 Połączono z komputerem przez Bluetooth|Na komputerze dodaj urządzenie Bluetooth „{name}” ({seconds} s)
-Oczekiwanie na sparowany komputer|Ponowne uruchamianie Bluetooth…|Brak Bluetooth lub jest wyłączony
+Oczekiwanie na sparowany komputer|Ponowne uruchamianie Bluetooth…|Komputer szuka tego kontrolera|Brak Bluetooth lub jest wyłączony
 Nie można włączyć Bluetooth: {detail}|Najpierw włącz Bluetooth
 Nie znaleziono wbudowanego kontrolera Decka|Usługa w tle nie działa ({detail})
 Nieznane polecenie|Błąd|{detail}|Jak chcesz się połączyć?|Kabel USB|Wyłącz
@@ -102,7 +103,7 @@ Jasność|Wygaś ekran|Dotknij, aby włączyć|Zostało {h} godz. {m} min""",
 Per USB mit dem PC verbunden|Warten auf den PC|Der USB-Anschluss wird bereits verwendet
 Stelle im BIOS USB Dual Role Device auf DRD|USB-Fehler: {detail}
 Per Bluetooth mit dem PC verbunden|Füge am PC das Bluetooth-Gerät „{name}“ hinzu ({seconds} s)
-Warten auf den gekoppelten PC|Bluetooth wird neu gestartet…|Bluetooth fehlt oder ist ausgeschaltet
+Warten auf den gekoppelten PC|Bluetooth wird neu gestartet…|Dein PC sucht diesen Controller|Bluetooth fehlt oder ist ausgeschaltet
 Bluetooth lässt sich nicht einschalten: {detail}|Schalte zuerst Bluetooth ein
 Der eingebaute Controller des Decks wurde nicht gefunden|Der Hintergrunddienst läuft nicht ({detail})
 Unbekannter Befehl|Fehler|{detail}|Wie möchtest du dich verbinden?|USB-Kabel|Ausschalten
@@ -117,7 +118,7 @@ Helligkeit|Bildschirm ausschalten|Zum Einschalten berühren|Noch {h} h {m} min""
 Connecté au PC en USB|En attente du PC|Le port USB est utilisé par un autre périphérique
 Dans le BIOS, réglez USB Dual Role Device sur DRD|Erreur USB : {detail}
 Connecté au PC en Bluetooth|Sur le PC, ajoutez l’appareil Bluetooth « {name} » ({seconds} s)
-En attente du PC associé|Redémarrage du Bluetooth…|Bluetooth absent ou désactivé
+En attente du PC associé|Redémarrage du Bluetooth…|Votre PC cherche cette manette|Bluetooth absent ou désactivé
 Impossible d’activer le Bluetooth : {detail}|Activez d’abord le Bluetooth
 Manette intégrée du Deck introuvable|Le service en arrière-plan ne fonctionne pas ({detail})
 Commande inconnue|Erreur|{detail}|Comment voulez-vous vous connecter ?|Câble USB|Désactiver
@@ -132,7 +133,7 @@ Luminosité|Éteindre l’écran|Touchez pour rallumer|Encore {h} h {m} min""",
 Conectado al PC por USB|Esperando al PC|Otro dispositivo está usando el puerto USB
 En la BIOS, pon USB Dual Role Device en DRD|Error de USB: {detail}
 Conectado al PC por Bluetooth|En el PC, añade el dispositivo Bluetooth «{name}» ({seconds} s)
-Esperando al PC emparejado|Reiniciando Bluetooth…|Bluetooth no está disponible o está apagado
+Esperando al PC emparejado|Reiniciando Bluetooth…|Tu PC está buscando este mando|Bluetooth no está disponible o está apagado
 No se puede encender Bluetooth: {detail}|Primero enciende Bluetooth
 No se encontró el mando integrado de la Deck|El servicio en segundo plano no funciona ({detail})
 Orden desconocida|Error|{detail}|¿Cómo quieres conectarte?|Cable USB|Apagar
@@ -147,7 +148,7 @@ Brillo|Apagar la pantalla|Tócala para encenderla|Quedan {h} h {m} min""",
 Conectado ao PC por USB|Aguardando o PC|A porta USB está em uso por outro dispositivo
 Na BIOS, defina USB Dual Role Device como DRD|Erro de USB: {detail}
 Conectado ao PC por Bluetooth|No PC, adicione o dispositivo Bluetooth “{name}” ({seconds} s)
-Aguardando o PC pareado|Reiniciando o Bluetooth…|Bluetooth ausente ou desligado
+Aguardando o PC pareado|Reiniciando o Bluetooth…|Seu PC está procurando este controle|Bluetooth ausente ou desligado
 Não foi possível ligar o Bluetooth: {detail}|Ligue o Bluetooth primeiro
 O controle integrado do Deck não foi encontrado|O serviço em segundo plano não está em execução ({detail})
 Comando desconhecido|Erro|{detail}|Como você quer se conectar?|Cabo USB|Desligar
@@ -162,7 +163,7 @@ Brilho|Apagar a tela|Toque para ligar|Restam {h} h {m} min""",
 已通过 USB 连接到电脑|正在等待电脑|USB 端口正被其他设备使用
 请在 BIOS 中将 USB Dual Role Device 设为 DRD|USB 错误：{detail}
 已通过蓝牙连接到电脑|请在电脑上添加蓝牙设备“{name}”（{seconds} 秒）
-正在等待已配对的电脑|正在重启蓝牙…|蓝牙不可用或已关闭
+正在等待已配对的电脑|正在重启蓝牙…|电脑正在寻找此控制器|蓝牙不可用或已关闭
 无法打开蓝牙：{detail}|请先打开蓝牙
 未找到 Deck 内置控制器|后台服务未运行（{detail}）
 未知命令|错误|{detail}|选择连接方式|USB 线|关闭
@@ -177,7 +178,7 @@ Brilho|Apagar a tela|Toque para ligar|Restam {h} h {m} min""",
 USB で PC に接続済み|PC を待っています|USB ポートは別の機器が使用中です
 BIOS で USB Dual Role Device を DRD に設定してください|USB エラー: {detail}
 Bluetooth で PC に接続済み|PC で Bluetooth デバイス「{name}」を追加してください（{seconds} 秒）
-ペアリング済みの PC を待っています|Bluetooth を再起動中…|Bluetooth がないか、オフになっています
+ペアリング済みの PC を待っています|Bluetooth を再起動中…|PCがこのコントローラーを探しています|Bluetooth がないか、オフになっています
 Bluetooth をオンにできません: {detail}|先に Bluetooth をオンにしてください
 Deck の内蔵コントローラーが見つかりません|バックグラウンドサービスが動作していません（{detail}）
 不明なコマンド|エラー|{detail}|接続方法を選択|USB ケーブル|オフにする

@@ -62,7 +62,7 @@ def parse_report(data, timestamp_us):
 
 
 def settings_command(*pairs):
-    data = b"".join(struct.pack("<BH", setting, value) for setting, value in pairs)
+    data = b"".join(struct.pack("<BH", setting, value & 0xFFFF) for setting, value in pairs)
     return bytes((p.CMD_SET_SETTINGS, len(data))) + data
 
 
@@ -131,6 +131,8 @@ class DeckPad:
     def __init__(self):
         self._fd = None
         self._imu_mode = 0
+        self._settings = ()
+        self._defaults = False
         self._refresh_at = 0.0
         self._lock = threading.Lock()
 
@@ -175,14 +177,24 @@ class DeckPad:
             self._imu_mode = mode
             self._refresh_at = 0.0
 
+    def set_settings(self, settings):
+        """The host's (number, value) pairs; all others get their defaults back."""
+        if settings != self._settings:
+            self._defaults |= not dict(settings).keys() >= dict(self._settings).keys()
+            self._settings = settings
+            self._refresh_at = 0.0
+
     def read(self, timeout_ms=100):
         """The next sample, or None if nothing arrived in time."""
         if time.monotonic() >= self._refresh_at:
             self._refresh_at = time.monotonic() + _SETTINGS_REFRESH
+            if self._defaults:
+                self._defaults = False
+                self.command(bytes((p.CMD_LOAD_DEFAULTS, 0)))
             self.command(bytes((p.CMD_CLEAR_MAPPINGS, 0)))
             self.command(settings_command(
                 (p.SETTING_LIZARD_MODE, 0), (p.SETTING_WATCHDOG, 0),
-                (p.SETTING_IMU_MODE, self._imu_mode)))
+                (p.SETTING_IMU_MODE, self._imu_mode), *self._settings))
         buffer = ctypes.create_string_buffer(64)
         request = _Bulk(self._endpoint, 64, timeout_ms, ctypes.addressof(buffer))
         try:

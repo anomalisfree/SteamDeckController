@@ -152,7 +152,7 @@ class Window(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Steam Deck Controller")
         self.set_default_size(1000, 625)
         self._status = {"mode": "off", "busy": False, "connected": False, "pairing": False,
-                        "message": message("off"), "error": None, "dark": False,
+                        "finding": False, "message": message("off"), "error": None, "dark": False,
                         "settings": {name: choices[0] for name, choices in CHOICES.items()}}
         self._focus = None
         self._gamepad = Gamepad()
@@ -311,6 +311,8 @@ class Window(Gtk.ApplicationWindow):
                     self._touched = time.monotonic()
             else:
                 self._send("status")
+        if self._status["finding"]:  # let the screen be seen
+            self._touch()
         if self._every("battery", 10):
             percent, charging, _ = battery()
             hours = None if charging else time_left()
@@ -336,7 +338,7 @@ class Window(Gtk.ApplicationWindow):
             self._canvas.show(None, None, None)
             return
         status = self._status
-        waiting = status["busy"] or status["mode"] != "off" and not status["connected"]
+        waiting = status["busy"] or status["finding"] or status["mode"] != "off" and not status["connected"]
         live = self._live.read() if status["connected"] else None
         pulse = 0.55 + 0.45 * math.sin(time.monotonic() * 3.5) if waiting else 1.0
         view = {name: status[name] for name in (

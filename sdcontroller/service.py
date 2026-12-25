@@ -110,7 +110,9 @@ class Service:
             "busy": self._busy,
             "connected": bool(transport and transport.connected),
             "pairing": bool(getattr(transport, "pairing", False)),
-            "message": transport.message if transport
+            "finding": self._controller.finding,
+            "message": message("finding") if transport and self._controller.finding
+            else transport.message if transport
             else message("switching" if self._busy else "off"),
             "error": self._error or self._controller.error,
             "serial": self._unit_serial,

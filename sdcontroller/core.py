@@ -19,6 +19,8 @@ _RUMBLE_INTERVAL = 0.05  # the Deck's firmware chokes on faster rumble updates
 _RUMBLE_TIMEOUT = 0.25   # hosts repeat rumble every 40-50 ms while it lasts
 _RELEASE_COMBO = B.STEAM | B.QAM
 _RELEASE_HOLD = 3.0
+_MOVED = 3000  # a tenth of the way; less is a stick or trigger at rest
+_FINDING = 6.0
 _TOUCHES = B.LPAD_TOUCH | B.RPAD_TOUCH
 _MAX_QUEUE = 64
 
@@ -35,11 +37,13 @@ class Controller:
         self._show = show or (lambda state: None)
         self.active_at = clock()
         self._clock = clock
+        self._seen = set()
         self._ready = threading.Condition()
         self._lifecycle = threading.Lock()
         self._thread = None
         self._stop = threading.Event()
         self.error = None
+        self.finding_until = 0.0  # the host asks where this controller is
         self._reset()
 
     def _reset(self):
@@ -56,6 +60,8 @@ class Controller:
         self._rumble_until = 0.0
         self._combo_since = None
         self._last_buttons = 0
+        self._last_analog = (0,) * 10
+        self._tune = deque()  # (when, frequency, length) of the notes left to play
 
     # --- lifecycle
 
@@ -112,14 +118,14 @@ class Controller:
                 self._on_release()
         else:
             self._combo_since = None
-        if state.buttons or state.ltrigger > 1000 or state.rtrigger > 1000:
-            self.active_at = now
-        if state.buttons != self._last_buttons:
+        if state.buttons != self._last_buttons or self._moved(state):
             self._last_buttons = state.buttons
+            self.active_at = now
             self._on_activity()
 
         imu = self.channel.imu_mode
         self._pad.set_imu_mode(imu)
+        self._pad.set_settings(self.channel.passed)
         lizard_on = self.channel.lizard
         state = replace(
             state,
@@ -142,6 +148,19 @@ class Controller:
             self._ready.notify()
         self._show(state)
 
+    def _moved(self, state):
+        analog = (state.lx, state.ly, state.rx, state.ry, state.ltrigger, state.rtrigger,
+                  state.lpad_x, state.lpad_y, state.rpad_x, state.rpad_y)
+        for new, old in zip(analog, self._last_analog):
+            if not -_MOVED < new - old < _MOVED:
+                self._last_analog = analog
+                return True
+        return False
+
+    @property
+    def finding(self):
+        return self._clock() < self.finding_until
+
     def _grips(self, buttons):
         """The Deck has no grip sensors, so derive them from the thumbs."""
         if self.grip_touch == "always":
@@ -160,19 +179,22 @@ class Controller:
             self._queue.popleft()
 
     def tick(self):
-        """Timers: battery reports and rumble upkeep."""
+        """Timers: battery reports, tunes and rumble upkeep."""
         now = self._clock()
         if now >= self._battery_due:
             self._battery_due = now + _BATTERY_INTERVAL
             with self._ready:
                 self._enqueue([(p.REPORT_BATTERY, p.encode_battery(*self._battery()))])
                 self._ready.notify()
+        tune = self._tune  # the host's thread may put another one in its place
+        while tune and now >= tune[0][0]:
+            self._pad.command(p.deck_note(*tune.popleft()[1:]))
         rumble = self._rumble if now < self._rumble_until else p.Rumble(0, 0)
         wanted = (rumble.left, rumble.right)
         if ((wanted != self._rumble_sent or any(wanted))
                 and now - self._rumble_sent_at >= _RUMBLE_INTERVAL):
             self._rumble_sent, self._rumble_sent_at = wanted, now
-            self._pad.command(p.deck_rumble(*wanted))
+            self._pad.command(p.deck_rumble(*wanted, rumble.gains))
 
     def next_report(self, timeout, bluetooth=False):
         """The next (report ID, body) for the host, or None."""
@@ -193,9 +215,19 @@ class Controller:
     # --- host -> Deck
 
     def output(self, report_id, body):
+        self._note(report_id, body[1:2] if report_id == p.OUT_SCRIPT else b"", body)
         self._apply(p.decode_output(report_id, body))
 
+    def _note(self, kind, detail, body):
+        """Log each kind of request once, to see what a new Steam asks for."""
+        if (kind, bytes(detail)) not in self._seen:
+            self._seen.add((kind, bytes(detail)))
+            log.info("request %02x: %s", kind, bytes(body[:24]).hex(" "))
+
     def feature_write(self, body):
+        if len(body) > 3:
+            command = body[1:] if body[0] == p.FEATURE_CONTROLLER else body
+            self._note(command[0], command[2:3] if command[0] == p.CMD_PLAY_AUDIO else b"", command)
         self._apply(self.channel.write(body))
 
     def feature_read(self):
@@ -210,6 +242,15 @@ class Controller:
                 self._pad.command(effect.command)
             except OSError as e:
                 log.debug("haptic command failed: %s", e)
+        elif isinstance(effect, p.Tune):
+            now = self._clock()
+            if effect.number == p.TUNE_IDENTIFY:
+                self.finding_until = now + _FINDING
+            self._tune = deque((now + start / 1000, *note)
+                               for start, *note in p.TUNES.get(effect.number, ()))
+        elif isinstance(effect, p.TurnOff):
+            log.info("turned off by the host")
+            self._on_release()
         elif isinstance(effect, p.StreamRejected):
             with self._ready:
                 self._enqueue([(p.REPORT_HAPTIC_STATUS,
