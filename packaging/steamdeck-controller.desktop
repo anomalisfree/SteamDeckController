@@ -1,16 +1,16 @@
 [Desktop Entry]
 Type=Application
 Name=Steam Deck Controller
-Comment=Use the Steam Deck as a Steam Controller for a PC
-Comment[de]=Das Steam Deck als Steam Controller für den PC verwenden
-Comment[es]=Usa la Steam Deck como Steam Controller para un PC
-Comment[fr]=Utiliser le Steam Deck comme Steam Controller pour PC
-Comment[ja]=Steam Deck を PC 用の Steam Controller として使う
-Comment[pl]=Używaj Steam Decka jako Steam Controllera do komputera
-Comment[pt]=Use o Steam Deck como Steam Controller para um PC
-Comment[ru]=Steam Deck как Steam Controller для ПК
-Comment[uk]=Steam Deck як Steam Controller для ПК
-Comment[zh]=将 Steam Deck 用作电脑的 Steam 控制器
+Comment=Use the Steam Deck as a controller for a PC or a Nintendo Switch
+Comment[de]=Das Steam Deck als Controller für PC oder Nintendo Switch verwenden
+Comment[es]=Usa la Steam Deck como mando para PC o Nintendo Switch
+Comment[fr]=Utiliser le Steam Deck comme manette pour PC ou Nintendo Switch
+Comment[ja]=Steam Deck を PC や Nintendo Switch のコントローラーとして使う
+Comment[pl]=Używaj Steam Decka jako kontrolera do komputera lub Nintendo Switch
+Comment[pt]=Use o Steam Deck como controle para PC ou Nintendo Switch
+Comment[ru]=Steam Deck как контроллер для ПК или Nintendo Switch
+Comment[uk]=Steam Deck як контролер для ПК або Nintendo Switch
+Comment[zh]=将 Steam Deck 用作电脑或 Nintendo Switch 的控制器
 Exec=/opt/steamdeck-controller/sdcontroller-cli gui
 Icon=/opt/steamdeck-controller/assets/icon.png
 StartupWMClass=io.github.anomalisfree.SteamDeckController

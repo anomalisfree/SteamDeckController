@@ -24,6 +24,11 @@ for name, change in (
                    "live": Live(B.A | B.L1 | B.LSTICK_TOUCH | B.RPAD_TOUCH | B.R4
                                 | B.LGRIP_TOUCH | B.RGRIP_TOUCH,
                                 rtrigger=21000, lx=-18000, ly=21000, rpad_x=9000, rpad_y=15000)}),
+    ("switch", {"mode": "bluetooth", "connected": True, "focus": None, "gamepad": False,
+                "settings": {**STATE["settings"], "device": "switch"},
+                "message": message("sw_bt_connected"),
+                "live": Live(B.A | B.L1 | B.UP | B.RSTICK_TOUCH, rtrigger=21000,
+                             lx=-18000, ly=21000)}),
 ):
     surface = cairo.ImageSurface(cairo.Format.ARGB32, scene.WIDTH, scene.HEIGHT)
     scene.window(cairo.Context(surface), scene.WIDTH, scene.HEIGHT, {**STATE, **change})

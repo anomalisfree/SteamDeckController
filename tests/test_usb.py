@@ -26,7 +26,7 @@ class Descriptors(unittest.TestCase):
 class ControlRequests(unittest.TestCase):
     def setUp(self):
         self.controller = Controller("FXA1", "M1", FakePad(), lambda: (1, False, 0))
-        self.t = usb.UsbTransport(self.controller, "FXA1")
+        self.t = usb.UsbTransport(self.controller, usb.steam("FXA1"))
         self.t._ep0 = 0
         self.written, self.read = [], []
         for name in ("read", "write"):

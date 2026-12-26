@@ -1,13 +1,17 @@
 # Steam Deck Controller
 
-Use your Steam Deck as a **Steam Controller (2026)** for your PC, over a USB cable or Bluetooth.
-Steam on the PC sees a real Steam Controller: nothing has to be installed there.
+Use your Steam Deck as a controller, over a USB cable or Bluetooth:
 
-![The app: the left trackpad turns on USB, the right one Bluetooth](docs/start.png)
+- as a **Steam Controller (2026)** for your PC
+- as a **Switch Pro Controller** for your Nintendo Switch
 
-- Both sticks and trackpads, all buttons including L4/L5/R4/R5, analog triggers, gyro
-- Rumble, trackpad haptics and the controller's own tunes, battery level
-- Plays audio streams for the haptic motors, as notes
+The PC or the console sees the real controller: nothing has to be installed there.
+
+![The app: choose a controller at the top and how to connect it at the bottom](docs/start.png)
+
+- Sticks, buttons, triggers, gyro, rumble and battery level with both controllers
+- For the PC also the trackpads with their haptics, analog triggers, L4/L5/R4/R5, the controller's
+  own tunes, and audio streams for the haptic motors, played as notes
 - Steam can find it: *Ping* in Steam's controller settings makes the Deck ring and light up
 - Shows on the Deck which controls are in use, and how long its battery will last
 - Dark screen and automatic turning off to save the battery
@@ -35,29 +39,44 @@ again to update.
 
 ## Connect
 
-While a PC is connected, the Deck's controls belong to the PC. The touchscreen still works on
-the Deck. **To take the controls back, hold STEAM + ••• for three seconds** or tap *Turn off*.
+Choose the controller at the top of the app. While it is connected, the Deck's controls belong to
+the PC or the console. The touchscreen still works on the Deck. **To take the controls back, hold
+STEAM + ••• for three seconds** or tap *Turn off*.
 
-### Bluetooth
+Headphones and other Bluetooth devices of the Deck are disconnected while Bluetooth is on in the
+app; turning it off, or a restart, brings them back.
+
+### PC, over Bluetooth
 
 1. If the Deck is already paired with this PC, remove it there first.
 2. Tap **Bluetooth** in the app. The first time, pairing opens for three minutes; later,
    *Pair a new PC* opens it again.
 3. On the PC, add the Bluetooth device **Steam Controller**.
 
-From then on the PC reconnects by itself. Headphones and other Bluetooth devices of the Deck are
-disconnected while this mode is on; turning it off, or a restart, brings them back.
+From then on the PC reconnects by itself. If it no longer connects, or connects without any input,
+remove *Steam Controller* from the PC's Bluetooth devices and pair again.
 
-If the PC no longer connects, or connects without any input, remove *Steam Controller* from the
-PC's Bluetooth devices and pair again.
+### Nintendo Switch, over Bluetooth
 
-### USB
+![As a Switch Pro Controller](docs/switch.png)
+
+1. On the Switch, open **Controllers → Change Grip/Order**.
+2. Tap **Bluetooth** in the app. The first time, pairing opens for three minutes; later,
+   *Pair a new Switch* opens it again.
+
+From then on, wake the Switch and tap **Bluetooth** to connect.
+
+STEAM is HOME, ••• is the capture button, and the View and Menu buttons are − and +. A, B, X and Y
+follow their labels, or their places on a Switch controller: choose it in the app.
+
+### USB cable
 
 The Deck's USB-C port has to be allowed to act as a device, once:
 
 1. Turn the Deck off, hold **Volume Up** and press the power button.
 2. Setup Utility → Advanced → USB Configuration → **USB Dual Role Device: DRD**.
-3. Save and start the Deck, connect it to the PC with a USB-C data cable, and tap **USB cable**.
+3. Save and start the Deck, connect it to the PC or the Switch dock with a USB data cable, and tap
+   **USB cable**.
 
 ## In the app
 
@@ -65,7 +84,8 @@ The Deck's USB-C port has to be allowed to act as a device, once:
 
 Tap a setting to change it:
 
-- **Holding the grips:** what the PC is told about the grip sensors, which the Deck does not have.
+- **A, B, X, Y buttons** (Switch): as printed on the Deck, or as placed on a Switch controller.
+- **Holding the grips** (PC): what the PC is told about the grip sensors, which the Deck does not have.
   *When touched*: a finger on a stick or trackpad counts as holding that side.
 - **When the app opens:** wait, or connect the way you did last time.
 - **Turn off if unused:** gives the controls back after a time without input, so the Deck can sleep.
@@ -74,7 +94,7 @@ Tap a setting to change it:
 
 ## Performance
 
-Measured on a Steam Deck LCD with SteamOS 3.9 and a Windows 11 PC. No reports were lost.
+Measured as a Steam Controller on a Steam Deck LCD with SteamOS 3.9 and a Windows 11 PC. No reports were lost.
 
 | | Reports | How often the PC receives data |
 |---|---|---|
@@ -95,12 +115,21 @@ More settings, with explanations, are in `/etc/steamdeck-controller.conf`. For e
 
 ```
 ~/.local/bin/sdcontroller usb | bluetooth | pair | off | status
+~/.local/bin/sdcontroller controller steam | switch
 journalctl -u steamdeck-controller -f
 ```
 
 Remove the app with `sudo /opt/steamdeck-controller/uninstall.sh`.
 
 ## Limits
+
+Nintendo Switch:
+
+- Tested over Bluetooth with the first Switch. The USB cable and the Switch 2 are not tested yet.
+- No amiibo: the Deck cannot read them.
+- The trackpads and L4/L5/R4/R5 do nothing, as the Pro Controller does not have them.
+
+Steam Controller:
 
 - The Deck has no grip sensors. A finger on a stick or trackpad counts as holding the grips.
 - The Deck's motors cannot play samples. An audio stream for them becomes one note per side every
@@ -115,8 +144,8 @@ Remove the app with `sudo /opt/steamdeck-controller/uninstall.sh`.
 ## How it works
 
 A small root service takes the Deck's built-in controller from the kernel while a PC is attached.
-It presents a USB HID gadget through FunctionFS, or HID over GATT through BlueZ, with the reports
-of the real controller. The app talks to it over a local socket that only you can use.
+It presents a USB HID gadget through FunctionFS, or Bluetooth HID through BlueZ (over GATT for the
+PC, classic for the Switch), with the reports of the real controller. The app talks to it over a local socket that only you can use.
 Everything is plain Python from the standard library, plus GTK 4 for the window; SteamOS already
 has both, so nothing is added to the system image.
 
@@ -128,8 +157,11 @@ The protocol was worked out from public sources: [SDL](https://github.com/libsdl
 the Linux `hid-steam` driver, [BlueZ](https://www.bluez.org),
 [sc2-research](https://github.com/CouchTurtle/sc2-research),
 [steam-controller-stuff](https://github.com/iczero/steam-controller-stuff), HIDMaestro,
-Windecks and [sc26re](https://github.com/mwdmwd/sc26re).
+Windecks and [sc26re](https://github.com/mwdmwd/sc26re); for the Switch
+[Nintendo_Switch_Reverse_Engineering](https://github.com/dekuNukem/Nintendo_Switch_Reverse_Engineering),
+[NXBT](https://github.com/Brikwerk/nxbt) and
+[MissionControl](https://github.com/ndeadly/MissionControl).
 
-This is an unofficial project, not affiliated with or endorsed by Valve. Steam, Steam Deck and
-Steam Controller are trademarks of Valve Corporation. The controller's USB identifiers are used
-only for compatibility. [MIT license](LICENSE).
+This is an unofficial project, not affiliated with or endorsed by Valve or Nintendo. Steam, Steam Deck
+and Steam Controller are trademarks of Valve Corporation, Nintendo Switch is a trademark of
+Nintendo. The controllers' USB identifiers are used only for compatibility. [MIT license](LICENSE).

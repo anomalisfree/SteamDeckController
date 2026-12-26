@@ -1,5 +1,9 @@
 """The emulated controller: joins the Deck's controls to whichever transport
-currently has a host attached."""
+currently has a host attached.
+
+Emulated is what every kind of controller has in common; Controller is the
+Steam Controller. The Switch's one is in switch.py.
+"""
 
 import logging
 import threading
@@ -26,45 +30,38 @@ _TOUCHES = B.LPAD_TOUCH | B.RPAD_TOUCH
 _MAX_QUEUE = 64
 
 
-class Controller:
-    def __init__(self, unit_serial, board_serial, pad, battery, on_release=None,
-                 on_activity=None, grip_touch="sticks", show=None, clock=time.monotonic):
-        self.channel = p.CommandChannel(unit_serial, board_serial, clock)
+class Emulated:
+    """Takes the Deck's controls while a host is attached. A kind of controller adds
+    process() and tick() for the pad thread, and for the transports next_report(),
+    output(), feature_write() and feature_read()."""
+
+    finding = False
+
+    def __init__(self, pad, battery, on_release=None, on_activity=None, show=None,
+                 clock=time.monotonic):
         self._pad = pad
         self._battery = battery
         self._on_release = on_release or (lambda: None)
         self._on_activity = on_activity or (lambda: None)
-        self.grip_touch = grip_touch
         self._show = show or (lambda state: None)
-        self.active_at = clock()
         self._clock = clock
-        self._seen = set()
-        self._streams = Streams(self._haptic, self._stream_status)
+        self.active_at = clock()
         self._ready = threading.Condition()
         self._lifecycle = threading.Lock()
         self._thread = None
         self._stop = threading.Event()
+        self._seen = set()
         self.error = None
-        self.finding_until = 0.0  # the host asks where this controller is
         self._reset()
 
     def _reset(self):
-        self._lizard = Lizard()
-        self._lizard_on = True
         self._state = None
         self._latched = 0
-        self._sequence = 0
         self._queue = deque()
         self._battery_due = 0.0
-        self._rumble = p.Rumble(0, 0)
-        self._rumble_sent = (0, 0)
-        self._rumble_sent_at = 0.0
-        self._rumble_until = 0.0
         self._combo_since = None
         self._last_buttons = 0
         self._last_analog = (0,) * 10
-        self._tunes = {}  # trackpad -> [(when, command)] still to be played
-        self._streams.reset()
 
     # --- lifecycle
 
@@ -77,7 +74,6 @@ class Controller:
         with self._lifecycle:
             if self._thread:
                 return
-            self.channel.reset()
             self._reset()
             self._stop.clear()
             self._thread = threading.Thread(target=self._run, name="pad", daemon=True)
@@ -111,7 +107,8 @@ class Controller:
 
     # --- Deck -> host
 
-    def process(self, state):
+    def _watch(self, state):
+        """What a person does with the controls, for every kind of controller."""
         now = self._clock()
         if state.buttons & _RELEASE_COMBO == _RELEASE_COMBO:
             if self._combo_since is None:
@@ -126,6 +123,72 @@ class Controller:
             self.active_at = now
             self._on_activity()
 
+    def _moved(self, state):
+        analog = (state.lx, state.ly, state.rx, state.ry, state.ltrigger, state.rtrigger,
+                  state.lpad_x, state.lpad_y, state.rpad_x, state.rpad_y)
+        for new, old in zip(analog, self._last_analog):
+            if not -_MOVED < new - old < _MOVED:
+                self._last_analog = analog
+                return True
+        return False
+
+    def _enqueue(self, reports):
+        self._queue.extend(reports)
+        while len(self._queue) > _MAX_QUEUE:
+            self._queue.popleft()
+
+    def _command(self, command):
+        try:
+            self._pad.command(command)
+        except OSError as e:
+            log.debug("haptic command failed: %s", e)
+
+    # --- host -> Deck
+
+    def _note(self, kind, detail, body):
+        """Log each kind of request once, to see what a new host asks for."""
+        if (kind, bytes(detail)) not in self._seen:
+            self._seen.add((kind, bytes(detail)))
+            log.info("request %02x: %s", kind, bytes(body[:24]).hex(" "))
+
+    def output(self, report_id, body):
+        raise NotImplementedError
+
+    def feature_write(self, body):
+        pass
+
+    def feature_read(self):
+        return b""
+
+
+class Controller(Emulated):
+    """The Steam Controller of 2026."""
+
+    def __init__(self, unit_serial, board_serial, pad, battery, on_release=None,
+                 on_activity=None, grip_touch="sticks", show=None, clock=time.monotonic):
+        self.channel = p.CommandChannel(unit_serial, board_serial, clock)
+        self.grip_touch = grip_touch
+        self._streams = Streams(self._command, self._stream_status)
+        self.finding_until = 0.0  # the host asks where this controller is
+        super().__init__(pad, battery, on_release, on_activity, show, clock)
+
+    def _reset(self):
+        super()._reset()
+        self.channel.reset()
+        self._lizard = Lizard()
+        self._lizard_on = True
+        self._sequence = 0
+        self._rumble = p.Rumble(0, 0)
+        self._rumble_sent = (0, 0)
+        self._rumble_sent_at = 0.0
+        self._rumble_until = 0.0
+        self._tunes = {}  # trackpad -> [(when, command)] still to be played
+        self._streams.reset()
+
+    # --- Deck -> host
+
+    def process(self, state):
+        self._watch(state)
         imu = self.channel.imu_mode
         self._pad.set_imu_mode(imu)
         self._pad.set_settings(self.channel.passed)
@@ -151,15 +214,6 @@ class Controller:
             self._ready.notify()
         self._show(state)
 
-    def _moved(self, state):
-        analog = (state.lx, state.ly, state.rx, state.ry, state.ltrigger, state.rtrigger,
-                  state.lpad_x, state.lpad_y, state.rpad_x, state.rpad_y)
-        for new, old in zip(analog, self._last_analog):
-            if not -_MOVED < new - old < _MOVED:
-                self._last_analog = analog
-                return True
-        return False
-
     @property
     def finding(self):
         return self._clock() < self.finding_until
@@ -175,11 +229,6 @@ class Controller:
             if buttons & (B.RSTICK_TOUCH | B.RPAD_TOUCH):
                 grips |= B.RGRIP_TOUCH
         return grips
-
-    def _enqueue(self, reports):
-        self._queue.extend(reports)
-        while len(self._queue) > _MAX_QUEUE:
-            self._queue.popleft()
 
     def tick(self):
         """Timers: battery reports, tunes and rumble upkeep."""
@@ -225,12 +274,6 @@ class Controller:
         else:
             self._apply(p.decode_output(report_id, body))
 
-    def _note(self, kind, detail, body):
-        """Log each kind of request once, to see what a new Steam asks for."""
-        if (kind, bytes(detail)) not in self._seen:
-            self._seen.add((kind, bytes(detail)))
-            log.info("request %02x: %s", kind, bytes(body[:24]).hex(" "))
-
     def feature_write(self, body):
         if len(body) > 3:
             command = body[1:] if body[0] == p.FEATURE_CONTROLLER else body
@@ -245,7 +288,7 @@ class Controller:
             self._rumble = effect
             self._rumble_until = self._clock() + _RUMBLE_TIMEOUT
         elif isinstance(effect, p.DeckHaptic):
-            self._haptic(effect.command)
+            self._command(effect.command)
         elif isinstance(effect, p.Tune):
             now = self._clock()
             if effect.finding:
@@ -259,12 +302,6 @@ class Controller:
         elif isinstance(effect, p.TurnOff):
             log.info("turned off by the host")
             self._on_release()
-
-    def _haptic(self, command):
-        try:
-            self._pad.command(command)
-        except OSError as e:
-            log.debug("haptic command failed: %s", e)
 
     def _stream_status(self, actuator, flags):
         with self._ready:

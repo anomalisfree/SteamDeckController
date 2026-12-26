@@ -30,29 +30,7 @@ APP_ID = "io.github.anomalisfree.SteamDeckController"
 _KEYS = {Gdk.KEY_Left: "left", Gdk.KEY_Right: "right", Gdk.KEY_Up: "up", Gdk.KEY_Down: "down",
          Gdk.KEY_Return: "select", Gdk.KEY_KP_Enter: "select", Gdk.KEY_space: "select",
          Gdk.KEY_Escape: "exit"}
-_ROW = ("usb", "off", "bluetooth")
-_SIDES = (("grip", "start", "idle"), ("brightness", "dim", "dark"))
 _FRAME_MS = 33
-
-
-def move(focus, direction, pair):
-    """Where the highlight goes from one control to the next."""
-    if focus is None:
-        return "usb"
-    if focus == "pair":
-        return {"up": "off", "left": "usb", "right": "bluetooth"}.get(direction, focus)
-    step = {"left": -1, "right": 1}.get(direction, 0)
-    for side, inner, column in ((-1, "usb", _SIDES[0]), (1, "bluetooth", _SIDES[1])):
-        if focus in column:
-            if step:
-                return inner if step == -side else focus
-            row = column.index(focus) + (1 if direction == "down" else -1)
-            return column[max(0, min(2, row))]
-        if focus == inner and step == side:
-            return column[1]
-    if direction == "down":
-        return "pair" if pair else focus
-    return _ROW[max(0, min(2, _ROW.index(focus) + step))]
 
 
 def _texture(width, height, draw):
@@ -110,11 +88,11 @@ class Canvas(Gtk.Widget):
         unit = scale * scene.SCALE
         x0, y0 = left + scale * scene.CENTER[0], top + scale * scene.CENTER[1]
         light = scene.light(view)
-        if light[1]:
+        if light[0]:
             if self._glow[0] != (size, light):
                 def draw(cr):
-                    cr.translate(x0, y0)
-                    cr.scale(unit, unit)
+                    cr.translate(left, top)
+                    cr.scale(scale, scale)
                     scene.glow(cr, *light)
                 self._glow = (size, light), full(draw)
             snapshot.push_opacity(self._pulse)
@@ -152,7 +130,7 @@ class Window(Gtk.ApplicationWindow):
         super().__init__(application=app, title="Steam Deck Controller")
         self.set_default_size(1000, 625)
         self._status = {"mode": "off", "busy": False, "connected": False, "pairing": False,
-                        "finding": False, "message": message("off"), "error": None, "dark": False,
+                        "finding": False, "callable": False, "message": message("off"), "error": None, "dark": False,
                         "settings": {name: choices[0] for name, choices in CHOICES.items()}}
         self._focus = None
         self._gamepad = Gamepad()
@@ -201,8 +179,7 @@ class Window(Gtk.ApplicationWindow):
         return (x - left) / scale, (y - top) / scale
 
     def _hit(self, x, y):
-        target = scene.hit(x, y, self._can_pair())
-        return None if target in _SIDES[1] and self._brightness is None else target
+        return scene.hit(x, y, self._view())
 
     def _pressed(self, _gesture, _count, x, y):
         self._woke = self._touch()
@@ -244,9 +221,7 @@ class Window(Gtk.ApplicationWindow):
             else:
                 self._activate(self._focus)
         else:
-            focus = move(self._focus, action, self._can_pair())
-            if focus not in _SIDES[1] or self._brightness is not None:
-                self._focus = focus
+            self._focus = scene.move(self._focus, action, self._view())
         self._show()
 
     def _activate(self, target):
@@ -254,11 +229,15 @@ class Window(Gtk.ApplicationWindow):
             self._send("pair")
         elif target == "dark":
             self._set_dark(True)
+        elif target and target.startswith("device_"):
+            if not self._status["busy"]:
+                self._send("set", name="device", value=target.removeprefix("device_"))
         elif target in CHOICES:
             choices = CHOICES[target]
             value = choices[(choices.index(self._status["settings"][target]) + 1) % len(choices)]
             self._send("set", name=target, value=value)
-        elif target in _ROW and not self._status["busy"] and target != self._status["mode"]:
+        elif target in ("usb", "bluetooth", "off") and not self._status["busy"] \
+                and (target != self._status["mode"] or self._status["callable"]):
             self._send("mode", mode=target)
 
     def _can_pair(self):
@@ -288,8 +267,6 @@ class Window(Gtk.ApplicationWindow):
         except (OSError, ValueError) as e:
             answer = {"error": message("no_service", detail=str(e)), "dark": False}
         self._status = {**self._status, **answer}
-        if self._focus == "pair" and not self._can_pair():
-            self._focus = "bluetooth"
 
     def _every(self, name, seconds):
         now = time.monotonic()
@@ -333,6 +310,17 @@ class Window(Gtk.ApplicationWindow):
         self._timer = GLib.timeout_add(500 if self._dark else _FRAME_MS, self._tick)
         return GLib.SOURCE_REMOVE
 
+    def _view(self):
+        """What scene draws."""
+        status = self._status
+        view = {name: status[name] for name in (
+            "mode", "busy", "connected", "message", "error", "settings")}
+        view.update(pair=self._can_pair(), focus=self._focus, gamepad=bool(self._gamepad),
+                    battery=self._battery, brightness=self._brightness)
+        if self._focus not in scene.targets(view):  # its button has gone
+            self._focus = view["focus"] = self._focus and "bluetooth"
+        return view
+
     def _show(self):
         if self._dark:
             self._canvas.show(None, None, None)
@@ -341,11 +329,7 @@ class Window(Gtk.ApplicationWindow):
         waiting = status["busy"] or status["finding"] or status["mode"] != "off" and not status["connected"]
         live = self._live.read() if status["connected"] else None
         pulse = 0.55 + 0.45 * math.sin(time.monotonic() * 3.5) if waiting else 1.0
-        view = {name: status[name] for name in (
-            "mode", "busy", "connected", "message", "error", "settings")}
-        view.update(pair=self._can_pair(), focus=self._focus, gamepad=bool(self._gamepad),
-                    battery=self._battery, brightness=self._brightness)
-        self._canvas.show(view, scene.live(live) if live else [], round(pulse * 12) / 12)
+        self._canvas.show(self._view(), scene.live(live, status["settings"]) if live else [], round(pulse * 12) / 12)
 
     def do_close_request(self):
         if self._timer:

@@ -1,4 +1,4 @@
-"""Wired transport: the Deck's USB-C port as a Steam Controller (FunctionFS)."""
+"""Wired transport: the Deck's USB-C port as a controller (FunctionFS)."""
 
 import errno
 import glob
@@ -8,6 +8,7 @@ import select
 import struct
 import subprocess
 import threading
+from dataclasses import dataclass
 
 from . import protocol as p
 from .i18n import Problem, message
@@ -24,14 +25,33 @@ _GET_IDLE, _GET_PROTOCOL, _SET_IDLE, _SET_PROTOCOL = 0x02, 0x03, 0x0A, 0x0B
 _FEATURE = 3
 
 
-def hid_descriptor():
-    return struct.pack("<BBHBBBH", 9, 0x21, 0x0111, 0, 1, 0x22, len(p.USB_REPORT_DESCRIPTOR))
+@dataclass(frozen=True)
+class Identity:
+    """What a controller says about itself on the wire."""
+
+    vendor: int
+    product: int
+    release: int
+    manufacturer: str
+    name: str
+    serial: str
+    report_descriptor: bytes
 
 
-def function_descriptors():
+def steam(serial):
+    return Identity(p.VENDOR_ID, p.PRODUCT_ID_USB, 0x0100, p.MANUFACTURER, p.PRODUCT_NAME,
+                    serial, p.USB_REPORT_DESCRIPTOR)
+
+
+def hid_descriptor(report_descriptor=p.USB_REPORT_DESCRIPTOR):
+    return struct.pack("<BBHBBBH", 9, 0x21, 0x0111, 0, 1, 0x22, len(report_descriptor))
+
+
+def function_descriptors(report_descriptor=p.USB_REPORT_DESCRIPTOR):
     """FunctionFS descriptor blob: one HID interface polled every millisecond."""
     def speed(interval):
-        return (struct.pack("<9B", 9, 4, 0, 0, 2, 3, 0, 0, 0) + hid_descriptor()
+        return (struct.pack("<9B", 9, 4, 0, 0, 2, 3, 0, 0, 0)
+                + hid_descriptor(report_descriptor)
                 + struct.pack("<BBBBHB", 7, 5, 0x81, 3, 64, interval)
                 + struct.pack("<BBBBHB", 7, 5, 0x01, 3, 64, interval))
 
@@ -64,9 +84,9 @@ def controllers():
 class UsbTransport:
     name = "usb"
 
-    def __init__(self, controller, serial):
+    def __init__(self, controller, identity):
         self._controller = controller
-        self._serial = serial
+        self._identity = identity
         self._stop = threading.Event()
         self._enabled = threading.Event()
         self._threads = []
@@ -93,14 +113,15 @@ class UsbTransport:
         self._spawn(self._bind)
 
     def _create(self):
+        identity = self._identity
         os.makedirs(GADGET + "/strings/0x409")
         os.makedirs(GADGET + "/configs/c.1/strings/0x409")
         for name, value in (
-            ("idVendor", "0x%04x" % p.VENDOR_ID), ("idProduct", "0x%04x" % p.PRODUCT_ID_USB),
-            ("bcdDevice", "0x0100"), ("bcdUSB", "0x0200"),
-            ("strings/0x409/manufacturer", p.MANUFACTURER),
-            ("strings/0x409/product", p.PRODUCT_NAME),
-            ("strings/0x409/serialnumber", self._serial),
+            ("idVendor", "0x%04x" % identity.vendor), ("idProduct", "0x%04x" % identity.product),
+            ("bcdDevice", "0x%04x" % identity.release), ("bcdUSB", "0x0200"),
+            ("strings/0x409/manufacturer", identity.manufacturer),
+            ("strings/0x409/product", identity.name),
+            ("strings/0x409/serialnumber", identity.serial),
             ("configs/c.1/MaxPower", "500"), ("configs/c.1/bmAttributes", "0x80"),
         ):
             _write(os.path.join(GADGET, name), value)
@@ -112,7 +133,7 @@ class UsbTransport:
         # and our own package directory has the same name: run it elsewhere.
         subprocess.run(["mount", "-t", "functionfs", FUNCTION, MOUNT], check=True, cwd="/")
         self._ep0 = self._open("ep0")
-        os.write(self._ep0, function_descriptors())
+        os.write(self._ep0, function_descriptors(identity.report_descriptor))
         os.write(self._ep0, FUNCTION_STRINGS)
         # Non-blocking only affects waiting for a host; transfers still block.
         self._in = self._open("ep1", os.O_NONBLOCK)
@@ -205,7 +226,8 @@ class UsbTransport:
         if request_type & 0x80:
             answer = None
             if request_type == 0x81 and request == _GET_DESCRIPTOR:
-                answer = {0x22: p.USB_REPORT_DESCRIPTOR, 0x21: hid_descriptor()}.get(kind)
+                descriptor = self._identity.report_descriptor
+                answer = {0x22: descriptor, 0x21: hid_descriptor(descriptor)}.get(kind)
             elif request_type == 0xA1 and request == _GET_REPORT:
                 if kind == _FEATURE and report_id in (p.FEATURE_CONTROLLER, p.FEATURE_DONGLE):
                     answer = bytes((report_id,)) + self._controller.feature_read()

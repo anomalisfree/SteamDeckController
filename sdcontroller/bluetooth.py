@@ -48,23 +48,26 @@ def _uuid(short):
 
 # --- bluetoothd configuration -----------------------------------------------
 
-def make_config(original):
+STEAM_CONFIG = {
+    "General": {
+        "Name": p.PRODUCT_NAME,
+        "DeviceID": "usb:%04X:%04X:0100" % (p.VENDOR_ID, p.PRODUCT_ID_BLE),
+        "ControllerMode": "le",
+        "JustWorksRepairing": "always",
+        "Privacy": "off",
+    },
+    # Advertise every 30-50 ms: a PC scans for paired devices only now and then
+    # and misses the default 1.28 s. Once connected: 7.5-11.25 ms between radio
+    # events, no skipped ones, 4 s to give up.
+    "LE": {"MinAdvertisementInterval": "48", "MaxAdvertisementInterval": "80",
+           "MinConnectionInterval": "6", "MaxConnectionInterval": "9",
+           "ConnectionLatency": "0", "ConnectionSupervisionTimeout": "400"},
+}
+
+
+def make_config(original, settings=STEAM_CONFIG):
     """bluetoothd's own configuration with our settings replaced."""
-    ours = {
-        "General": {
-            "Name": p.PRODUCT_NAME,
-            "DeviceID": "usb:%04X:%04X:0100" % (p.VENDOR_ID, p.PRODUCT_ID_BLE),
-            "ControllerMode": "le",
-            "JustWorksRepairing": "always",
-            "Privacy": "off",
-        },
-        # Advertise every 30-50 ms: a PC scans for paired devices only now and then
-        # and misses the default 1.28 s. Once connected: 7.5-11.25 ms between radio
-        # events, no skipped ones, 4 s to give up.
-        "LE": {"MinAdvertisementInterval": "48", "MaxAdvertisementInterval": "80",
-               "MinConnectionInterval": "6", "MaxConnectionInterval": "9",
-               "ConnectionLatency": "0", "ConnectionSupervisionTimeout": "400"},
-    }
+    ours = dict(settings)
     out, section = [], None
 
     def flush():
@@ -97,7 +100,7 @@ def _daemon_command():
     return " ".join(argv)
 
 
-def configure_daemon():
+def configure_daemon(settings=STEAM_CONFIG, arguments=""):
     restore_daemon(restart=False)
     try:
         with open(SYSTEM_CONF) as f:
@@ -108,9 +111,9 @@ def configure_daemon():
     os.makedirs(RUNTIME, exist_ok=True)
     os.makedirs(DROPIN_DIR, exist_ok=True)
     with open(RUNTIME_CONF, "w") as f:
-        f.write(make_config(original))
+        f.write(make_config(original, settings))
     with open(DROPIN, "w") as f:
-        f.write(f"[Service]\nExecStart=\nExecStart={command} -f {RUNTIME_CONF}\n")
+        f.write(f"[Service]\nExecStart=\nExecStart={command} -f {RUNTIME_CONF}{arguments}\n")
     _systemctl("daemon-reload")
     _systemctl("restart", "bluetooth")
 
@@ -200,22 +203,25 @@ class GattApplication:
 
 # --- transport --------------------------------------------------------------
 
-class BluetoothTransport:
-    name = "bluetooth"
+class BlueZ:
+    """The adapter under another name, pairing without questions and the paired
+    hosts. A transport adds what it offers them in _register()."""
 
-    def __init__(self, controller, state_dir, rate=250):
+    name = "bluetooth"
+    alias = p.PRODUCT_NAME
+    hosts_file = "hosts.json"
+    _needs = {ADAPTER}  # interfaces of a usable adapter
+
+    def __init__(self, controller, state_dir):
         self._controller = controller
-        self._interval = 1.0 / rate
-        self._hosts_file = os.path.join(state_dir, "hosts.json")
+        self._hosts_file = os.path.join(state_dir, self.hosts_file)
         self._adapter_file = os.path.join(state_dir, "adapter.json")
         self._hosts = set(self._load(self._hosts_file, []))
         self._stop = threading.Event()
         self._lock = threading.RLock()
         self._bus = None
-        self._host = None
         self._active = threading.Event()
         self._pairing_until = 0.0
-        self._sender = None
         self._supervisor = None
         self.message = message("starting")
 
@@ -241,14 +247,11 @@ class BluetoothTransport:
     def pairing(self):
         return time.monotonic() < self._pairing_until
 
-    def set_rate(self, rate):
-        self._interval = 1.0 / rate
-
     # --- lifecycle
 
     def start(self):
         try:
-            configure_daemon()
+            self._configure()
             self._connect()
         except BaseException:
             self.stop()
@@ -256,11 +259,13 @@ class BluetoothTransport:
         self._supervisor = threading.Thread(target=self._supervise, name="bluetooth", daemon=True)
         self._supervisor.start()
 
+    def _configure(self):
+        configure_daemon()
+
     def _connect(self):
         """Register everything with BlueZ, which may still be starting."""
         self._bus = bus = Bus()
         self._registered = True
-        self._app = GattApplication(self._controller)
         deadline = time.monotonic() + 20
         while True:
             try:
@@ -271,32 +276,23 @@ class BluetoothTransport:
                     raise Problem("bt_no_adapter") from None
                 time.sleep(0.5)
 
-        bus.export(APP, self._serve_root)
-        for attribute in self._app.attributes:
-            bus.export(attribute.path, lambda m, a=attribute: self._serve_attribute(a, m))
-        bus.export(ADVERT_PATH, self._serve_advertisement)
         bus.export(AGENT_PATH, self._serve_agent)
-        bus.subscribe({"sender": BLUEZ, "interface": PROPERTIES,
-                       "member": "PropertiesChanged"}, self._properties_changed)
-
+        self._export(bus)
         self._power_on(deadline)
         # Our configuration already sets the name; only an alias the user chose
         # hides it, and only that one has to be remembered.
         alias = bus.get(BLUEZ, self._adapter, ADAPTER, "Alias")
         if not os.path.exists(self._adapter_file):  # else left behind by a crash
             self._save(self._adapter_file, {
-                "alias": None if alias == p.PRODUCT_NAME else alias,
+                "alias": None if alias == self.alias else alias,
                 "pairable": bool(bus.get(BLUEZ, self._adapter, ADAPTER, "Pairable"))})
-        if alias != p.PRODUCT_NAME:
-            self._set_adapter("Alias", Variant("s", p.PRODUCT_NAME))
+        if alias != self.alias:
+            self._set_adapter("Alias", Variant("s", self.alias))
         bus.call(BLUEZ, "/org/bluez", "org.bluez.AgentManager1", "RegisterAgent", "os",
                  AGENT_PATH, "NoInputNoOutput")
         bus.call(BLUEZ, "/org/bluez", "org.bluez.AgentManager1", "RequestDefaultAgent", "o",
                  AGENT_PATH)
-        bus.call(BLUEZ, self._adapter, "org.bluez.GattManager1", "RegisterApplication",
-                 "oa{sv}", APP, {})
-        bus.call(BLUEZ, self._adapter, "org.bluez.LEAdvertisingManager1",
-                 "RegisterAdvertisement", "oa{sv}", ADVERT_PATH, {})
+        self._register(bus)
         self._hosts &= self._paired_devices()
         self.set_pairing(not self._hosts)
 
@@ -312,7 +308,7 @@ class BluetoothTransport:
 
     def _find_adapter(self):
         for path, interfaces in self._bluez_objects().items():
-            if "org.bluez.GattManager1" in interfaces and ADAPTER in interfaces:
+            if self._needs <= interfaces.keys():
                 return path
         raise DBusError("NoAdapter")
 
@@ -338,8 +334,7 @@ class BluetoothTransport:
                 was_pairing = self.pairing
                 self._update_message()
                 if int(time.monotonic()) % 5 == 0:
-                    self._bus.get(BLUEZ, self._adapter, "org.bluez.LEAdvertisingManager1",
-                                  "SupportedInstances")
+                    self._probe()
                     if not self._registered:
                         raise DBusError("Released")
             except (DBusError, OSError) as e:
@@ -347,7 +342,7 @@ class BluetoothTransport:
                     return
                 log.warning("Bluetooth lost (%s), registering again", e)
                 self.message = message("bt_restarting")
-                self._set_host(None, False)
+                self._lost()
                 self._bus.close()
                 try:
                     self._connect()
@@ -359,7 +354,7 @@ class BluetoothTransport:
             self.message = message("bt_connected")
         elif self.pairing:
             left = int(self._pairing_until - time.monotonic())
-            self.message = message("bt_pairing", name=p.PRODUCT_NAME, seconds=max(0, left))
+            self.message = message("bt_pairing", name=self.alias, seconds=max(0, left))
         else:
             self.message = message("bt_waiting")
 
@@ -372,14 +367,11 @@ class BluetoothTransport:
         self._stop.set()
         if self._supervisor:
             self._supervisor.join(30)
-        self._set_host(None, False)
+        self._lost()
         if self._bus and not self._bus.closed.is_set():
             original = self._load(self._adapter_file, None)
             try:
-                # Silence first: a PC that reconnects while our services vanish
-                # concludes that this is no controller and stops connecting.
-                self._bus.call(BLUEZ, self._adapter, "org.bluez.LEAdvertisingManager1",
-                               "UnregisterAdvertisement", "o", ADVERT_PATH)
+                self._unregister()
                 for path in self._hosts:
                     try:
                         self._bus.call(BLUEZ, path, DEVICE, "Disconnect", timeout=5)
@@ -397,6 +389,82 @@ class BluetoothTransport:
                 log.warning("Bluetooth cleanup: %s", e)
             self._bus.close()
         restore_daemon()
+
+    def _serve_agent(self, message):
+        if message.member in ("Release", "Cancel"):
+            return None
+        # Known hosts may reconnect; new ones only while pairing is open.
+        device = message.body[0] if message.body else None
+        if self.pairing or device in self._hosts:
+            return None
+        raise DBusError("org.bluez.Error.Rejected", "pairing is closed")
+
+    def _remember(self, device):
+        if device not in self._hosts:
+            self._hosts.add(device)
+            self._save(self._hosts_file, sorted(self._hosts))
+
+    # --- for the transports
+
+    def _export(self, bus):
+        """Objects for BlueZ to call, before anything is registered."""
+
+    def _register(self, bus):
+        raise NotImplementedError
+
+    def _unregister(self):
+        pass
+
+    def _probe(self):
+        """Fails if bluetoothd has forgotten us."""
+        self._bus.get(BLUEZ, self._adapter, ADAPTER, "Powered")
+
+    def _lost(self):
+        """No host any more."""
+        raise NotImplementedError
+
+
+class BluetoothTransport(BlueZ):
+    """The Steam Controller, over low energy."""
+
+    _needs = {ADAPTER, "org.bluez.GattManager1"}
+
+    def __init__(self, controller, state_dir, rate=250):
+        super().__init__(controller, state_dir)
+        self._interval = 1.0 / rate
+        self._host = None
+        self._sender = None
+
+    def set_rate(self, rate):
+        self._interval = 1.0 / rate
+
+    def _export(self, bus):
+        self._app = GattApplication(self._controller)
+        bus.export(APP, self._serve_root)
+        for attribute in self._app.attributes:
+            bus.export(attribute.path, lambda m, a=attribute: self._serve_attribute(a, m))
+        bus.export(ADVERT_PATH, self._serve_advertisement)
+        bus.subscribe({"sender": BLUEZ, "interface": PROPERTIES,
+                       "member": "PropertiesChanged"}, self._properties_changed)
+
+    def _register(self, bus):
+        bus.call(BLUEZ, self._adapter, "org.bluez.GattManager1", "RegisterApplication",
+                 "oa{sv}", APP, {})
+        bus.call(BLUEZ, self._adapter, "org.bluez.LEAdvertisingManager1",
+                 "RegisterAdvertisement", "oa{sv}", ADVERT_PATH, {})
+
+    def _unregister(self):
+        # Silence first: a PC that reconnects while our services vanish
+        # concludes that this is no controller and stops connecting.
+        self._bus.call(BLUEZ, self._adapter, "org.bluez.LEAdvertisingManager1",
+                       "UnregisterAdvertisement", "o", ADVERT_PATH)
+
+    def _probe(self):
+        self._bus.get(BLUEZ, self._adapter, "org.bluez.LEAdvertisingManager1",
+                      "SupportedInstances")
+
+    def _lost(self):
+        self._set_host(None, False)
 
     # --- objects BlueZ calls
 
@@ -446,15 +514,6 @@ class BluetoothTransport:
             return None
         raise DBusError("org.freedesktop.DBus.Error.UnknownMethod", message.member)
 
-    def _serve_agent(self, message):
-        if message.member in ("Release", "Cancel"):
-            return None
-        # Known hosts may reconnect; new ones only while pairing is open.
-        device = message.body[0] if message.body else None
-        if self.pairing or device in self._hosts:
-            return None
-        raise DBusError("org.bluez.Error.Rejected", "pairing is closed")
-
     # --- connection state
 
     def _seen(self, device):
@@ -475,11 +534,6 @@ class BluetoothTransport:
                     self._set_host(message.path, True)
             elif message.path == self._host:
                 self._set_host(None, False)
-
-    def _remember(self, device):
-        if device not in self._hosts:
-            self._hosts.add(device)
-            self._save(self._hosts_file, sorted(self._hosts))
 
     def _set_host(self, device, connected):
         with self._lock:

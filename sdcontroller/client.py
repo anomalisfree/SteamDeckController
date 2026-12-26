@@ -6,7 +6,7 @@ import socket
 import sys
 import time
 
-from .config import SOCKET
+from .config import CHOICES, SOCKET
 from .i18n import language, text
 
 
@@ -27,10 +27,16 @@ def _show(status, lang):
 
 def main():
     parser = argparse.ArgumentParser(
-        prog="sdcontroller", description="Use the Steam Deck as a Steam Controller (2026)")
+        prog="sdcontroller", description="Use the Steam Deck as a controller for a PC or a console")
     parser.add_argument("command", nargs="?", default="gui",
-                        choices=("gui", "usb", "bluetooth", "pair", "off", "status", "steam", "service"))
-    command = parser.parse_args().command
+                        choices=("gui", "usb", "bluetooth", "pair", "off", "status", "steam", "service",
+                                 "controller"))
+    parser.add_argument("value", nargs="?", choices=CHOICES["device"],
+                        help="for controller: which one to be")
+    arguments = parser.parse_args()
+    command = arguments.command
+    if (command == "controller") != bool(arguments.value):
+        parser.error("controller steam or controller switch")
     if command == "service":
         from .service import main as service
         return service()
@@ -47,6 +53,8 @@ def main():
             while status.get("busy"):
                 time.sleep(0.3)
                 status = request("status")
+        elif command == "controller":
+            status = request("set", name="device", value=arguments.value)
         else:
             status = request(command)
     except OSError as e:

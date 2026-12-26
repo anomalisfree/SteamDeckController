@@ -10,11 +10,11 @@ import socket
 import threading
 import time
 
-from . import bluetooth, deck, usb
+from . import bluetooth, deck, switch, switch_bluetooth, usb
 from .awake import KeepAwake
-from .config import SOCKET, STATE_DIR, Config, Settings, serials
+from .config import SOCKET, STATE_DIR, Config, Settings, serials, usb_address
 from .core import Controller
-from .i18n import Problem, describe, message
+from .i18n import ENGLISH, Problem, describe, message
 from .live import Writer
 from .power import Dark
 
@@ -36,11 +36,17 @@ class Service:
         self._mode = "off"
         self._busy = False
         self._error = None
-        self._controller = Controller(
-            self._unit_serial, board_serial, deck.DeckPad(), deck.battery,
-            on_release=lambda: self._commands.put(("mode", "off")),
-            on_activity=self._awake.activity if self._awake else None,
-            grip_touch=self._settings["grip"], show=Writer(config.user).write)
+        shared = {
+            "pad": deck.DeckPad(), "battery": deck.battery,
+            "on_release": lambda: self._commands.put(("mode", "off")),
+            "on_activity": self._awake.activity if self._awake else None,
+            "show": Writer(config.user).write}
+        self._controllers = {
+            "steam": Controller(self._unit_serial, board_serial,
+                                grip_touch=self._settings["grip"], **shared),
+            "switch": switch.ProController(usb_address(self._unit_serial),
+                                           layout=self._settings["buttons"], **shared)}
+        self._controller = self._controllers[self._settings["device"]]
 
     def run(self):
         for number in (signal.SIGTERM, signal.SIGINT):
@@ -75,9 +81,27 @@ class Service:
             log.info("unused for %d minutes", minutes)
             self._switch("off")
 
+    def _open(self, mode):
+        """The transport for the chosen controller."""
+        console = self._settings["device"] == "switch"
+        self._controller = self._controllers[self._settings["device"]]
+        if mode == "usb":
+            if console:
+                self._controller.address = usb_address(self._unit_serial)
+            return usb.UsbTransport(
+                self._controller, switch.USB if console else usb.steam(self._unit_serial))
+        if console:
+            return switch_bluetooth.SwitchBluetooth(self._controller, STATE_DIR)
+        return bluetooth.BluetoothTransport(
+            self._controller, STATE_DIR, self._config.bluetooth_rate)
+
     def _switch(self, mode):
         self._busy = True
         try:
+            if mode == self._mode and self._can_call() \
+                    and self._controller is self._controllers[self._settings["device"]]:
+                self._transport.reconnect()
+                return
             self._error = None
             if self._transport:
                 transport, self._transport = self._transport, None
@@ -89,12 +113,8 @@ class Service:
                 self._dark.set(False)
                 return
             self._settings.set("last", mode)
-            if mode == "usb":
-                transport = usb.UsbTransport(self._controller, self._unit_serial)
-            else:
-                transport = bluetooth.BluetoothTransport(
-                    self._controller, STATE_DIR, self._config.bluetooth_rate)
-            log.info("starting %s", mode)
+            transport = self._open(mode)
+            log.info("starting %s as %s", mode, self._settings["device"])
             transport.start()
             self._transport = transport
         except Exception as e:
@@ -102,6 +122,19 @@ class Service:
             self._mode, self._error = "off", describe(e)
         finally:
             self._busy = False
+
+    def _can_call(self):
+        """Whether the console can be called, which only happens when asked for."""
+        transport = self._transport
+        return hasattr(transport, "reconnect") and not transport.connected
+
+    def _message(self, transport):
+        if self._controller.finding:
+            return message("finding")
+        said = transport.message
+        console = "sw_" + said["key"]  # the text for a console, if it differs
+        return {**said, "key": console} if self._controller is self._controllers["switch"] \
+            and console in ENGLISH else said
 
     def status(self):
         transport = self._transport
@@ -111,9 +144,9 @@ class Service:
             "connected": bool(transport and transport.connected),
             "pairing": bool(getattr(transport, "pairing", False)),
             "finding": self._controller.finding,
-            "message": message("finding") if transport and self._controller.finding
-            else transport.message if transport
+            "message": self._message(transport) if transport
             else message("switching" if self._busy else "off"),
+            "callable": self._can_call(),
             "error": self._error or self._controller.error,
             "serial": self._unit_serial,
             "dark": self._dark.on,
@@ -128,7 +161,7 @@ class Service:
             self._busy = True
             self._commands.put(("mode", request["mode"]))
         elif command == "pair":
-            if not isinstance(self._transport, bluetooth.BluetoothTransport):
+            if not isinstance(self._transport, bluetooth.BlueZ):
                 raise Problem("need_bluetooth")
             self._transport.set_pairing(True)
         elif command == "rate":  # try another Bluetooth rate without reconnecting
@@ -140,7 +173,12 @@ class Service:
                 self._settings.set(request["name"], request["value"])
             except (KeyError, ValueError, TypeError):
                 raise Problem("bad_request") from None
-            self._controller.grip_touch = self._settings["grip"]
+            self._controllers["steam"].grip_touch = self._settings["grip"]
+            self._controllers["switch"].layout = self._settings["buttons"]
+            if request["name"] == "device" and self._mode != "off" \
+                    and self._controller is not self._controllers[self._settings["device"]]:
+                self._busy = True
+                self._commands.put(("mode", self._mode))
         elif command == "dark":  # has to be repeated while it is wanted
             self._dark.set(bool(request.get("value")))
         elif command != "status":

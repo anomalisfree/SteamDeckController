@@ -1,5 +1,5 @@
 [Unit]
-Description=Steam Deck as a Steam Controller (2026)
+Description=Steam Deck as a Steam Controller or a Switch Pro Controller
 After=bluetooth.service
 
 [Service]

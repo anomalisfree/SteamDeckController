@@ -143,7 +143,7 @@ class Transport(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         real = dbus.Bus
-        for name, value in (("configure_daemon", lambda: None), ("restore_daemon", lambda: None),
+        for name, value in (("configure_daemon", lambda *a: None), ("restore_daemon", lambda: None),
                             ("Bus", lambda: real(self.bluez.client))):
             patch = mock.patch.object(bt, name, value)
             patch.start()

@@ -16,6 +16,8 @@ log = logging.getLogger(__name__)
 
 # What can be chosen in the window; the first choice is the default
 CHOICES = {
+    "device": ("steam", "switch"),    # the controller to be
+    "buttons": ("labels", "places"),  # A on a Switch: the button called A, or the one in its place
     "grip": ("sticks", "always", "off"),
     "start": ("off", "last"),       # connect when the window opens
     "idle": (30, 60, 0, 15),        # minutes without input until turning off
@@ -67,6 +69,12 @@ class Settings:
             os.replace(self._path + ".new", self._path)
         except OSError as e:
             log.warning("settings are not saved: %s", e)
+
+
+def usb_address(serial):
+    """The address the wired Pro Controller gives as its own. Not the Deck's: the
+    console must not take the wireless one for the same controller."""
+    return b"\x02" + hashlib.sha256(serial.encode()).digest()[:5]
 
 
 def serials(seed=None):

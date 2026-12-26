@@ -82,6 +82,9 @@ BOARD_REVISION = 67
 FIRMWARE_HASH = "7054257d2da7"
 
 
+PRESSED = 8000  # of 32767: where an analog trigger counts as pressed
+
+
 class Buttons:
     A = 1 << 0
     B = 1 << 1

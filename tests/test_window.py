@@ -11,39 +11,64 @@ from sdcontroller.config import CHOICES
 
 @unittest.skipUnless(gui, "GTK is not available")
 class WindowTest(unittest.TestCase):
-    def test_controls_are_where_they_are_drawn(self):
-        for x, y, expected in ((486, 490, "usb"), (794, 490, "bluetooth"), (640, 279, "off"),
-                               (640, 652, "pair"), (640, 490, None), (20, 20, None),
-                               (420, 415, "usb"), (552, 415, None), (860, 415, "bluetooth"),
-                               (60, 330, "grip"), (1152, 344, "brightness"), (1200, 510, "dark")):
-            self.assertEqual(scene.hit(x, y, True), expected)
-        self.assertIsNone(scene.hit(640, 652, False))
+    def view(self, device="steam", **changes):
+        settings = {**{name: c[0] for name, c in CHOICES.items()}, "device": device}
+        return {"mode": "off", "message": i18n.message("off"), "error": None, "connected": False,
+                "busy": False, "pair": False, "focus": None, "gamepad": True, "brightness": 0.5,
+                "settings": settings, "battery": (12, False, 1.5), **changes}
 
-    def test_moving_the_highlight(self):
-        steps = (("down", "usb"), ("right", "off"), ("right", "bluetooth"), ("right", "dim"),
-                 ("down", "dark"), ("down", "dark"), ("left", "bluetooth"),
-                 ("down", "pair"), ("up", "off"), ("left", "usb"),
-                 ("left", "start"), ("up", "grip"), ("left", "grip"), ("right", "usb"))
-        focus = None
-        for direction, expected in steps:
-            focus = gui.move(focus, direction, True)
-            self.assertEqual(focus, expected)
-        self.assertEqual(gui.move("off", "down", False), "off")
+    def test_everything_can_be_touched(self):
+        for device, own in (("steam", "grip"), ("switch", "buttons")):
+            view = self.view(device, mode="bluetooth", pair=True)
+            places = scene.targets(view)
+            self.assertEqual(set(places), {
+                "device_steam", "device_switch", own, "start", "idle", "brightness", "dim", "dark",
+                "usb", "bluetooth", "pair", "off"})
+            for name, (x, y, w, h) in places.items():
+                self.assertGreaterEqual(min(w, h), 33)  # room for a finger
+                self.assertTrue(0 < x - w and x + w < 1280 and 0 < y - h and y + h < 800)
+                for dx, dy in ((0, 0), (-w, -h), (w, h)):
+                    self.assertEqual(scene.hit(x + dx, y + dy, view), name)
+            self.assertIsNone(scene.hit(640, 400, view))
+        few = scene.targets(self.view(brightness=None))
+        self.assertFalse({"off", "pair", "dim", "dark"} & set(few))
+
+    def test_everything_can_be_reached_with_buttons(self):
+        for changes in ({}, {"mode": "usb"}, {"mode": "bluetooth", "pair": True}, {"brightness": None}):
+            view = self.view(**changes)
+            self.assertEqual(scene.move(None, "down", view), "usb")
+            reached, new = set(), {"usb"}
+            while new:
+                reached |= new
+                new = {scene.move(name, way, view) for name in new
+                       for way in ("left", "right", "up", "down")} - reached
+            self.assertEqual(reached, set(scene.targets(view)))
+        self.assertEqual(scene.move("usb", "right", view), "bluetooth")
+        self.assertEqual(scene.move("device_steam", "right", view), "device_switch")
+        self.assertEqual(scene.move("start", "down", view), "idle")
 
     def test_every_state_draws_in_every_language(self):
         import cairo
         for lang in i18n.TEXTS:
-            for error in (None, i18n.message("usb_unsupported")):
+            for device, error in (("steam", None), ("switch", i18n.message("usb_unsupported"))):
                 surface = cairo.ImageSurface(cairo.Format.ARGB32, 640, 400)
-                scene.window(cairo.Context(surface), 640, 400, {
-                    "mode": "bluetooth", "message": i18n.message("bt_waiting"), "error": error,
-                    "connected": False, "busy": False, "pair": True, "focus": "pair",
-                    "gamepad": True, "brightness": 0.5,
-                    "settings": {name: c[0] for name, c in CHOICES.items()},
-                    "battery": (12, False, 1.5)}, lang)
+                scene.window(cairo.Context(surface), 640, 400, self.view(
+                    device, mode="bluetooth", message=i18n.message("bt_waiting"), error=error,
+                    pair=True, focus="pair"), lang)
+
+    def test_pro_controller_shows_what_the_console_gets(self):
+        def shown(layout, **values):
+            return scene.live(Live(**values), {"device": "switch", "buttons": layout})
+
+        a = 1 << 0
+        self.assertEqual(shown("labels", buttons=a), [("face", 406, -165, 1.0)])  # on the right
+        self.assertEqual(shown("places", buttons=a), [("face", 338, -97, 1.0)])   # at the bottom
+        self.assertEqual(shown("labels", rtrigger=5000), [])
+        everything = shown("labels", buttons=0x3FFFFFFF, lx=9000, ltrigger=30000)
+        self.assertLessEqual({item[0] for item in everything}, set(scene.SPRITES))
 
     def test_slider(self):
-        self.assertEqual([scene.slide(x) for x in (0, 1152, 1270)], [0.0, 0.5, 1.0])
+        self.assertEqual([scene.slide(x) for x in (0, scene.SLIDER[0], 1270)], [0.0, 0.5, 1.0])
 
     def test_controls_in_use(self):
         self.assertEqual(scene.live(Live(lx=300, ry=-300)), [])  # a resting stick
