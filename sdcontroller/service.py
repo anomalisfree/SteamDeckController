@@ -10,7 +10,7 @@ import socket
 import threading
 import time
 
-from . import bluetooth, deck, switch, switch_bluetooth, usb
+from . import bluetooth, deck, gamepads, rawusb, switch, switch_bluetooth, usb
 from .awake import KeepAwake
 from .config import SOCKET, STATE_DIR, Config, Settings, serials, usb_address
 from .core import Controller
@@ -44,6 +44,8 @@ class Service:
         self._controllers = {
             "steam": Controller(self._unit_serial, board_serial,
                                 grip_touch=self._settings["grip"], **shared),
+            "xbox": gamepads.XboxController(**shared),
+            "dualsense": gamepads.DualSense(usb_address(self._unit_serial), **shared),
             "switch": switch.ProController(usb_address(self._unit_serial),
                                            layout=self._settings["buttons"], **shared)}
         self._controller = self._controllers[self._settings["device"]]
@@ -83,17 +85,22 @@ class Service:
 
     def _open(self, mode):
         """The transport for the chosen controller."""
-        console = self._settings["device"] == "switch"
-        self._controller = self._controllers[self._settings["device"]]
+        device = self._settings["device"]
+        self._controller = controller = self._controllers[device]
         if mode == "usb":
-            if console:
-                self._controller.address = usb_address(self._unit_serial)
-            return usb.UsbTransport(
-                self._controller, switch.USB if console else usb.steam(self._unit_serial))
-        if console:
-            return switch_bluetooth.SwitchBluetooth(self._controller, STATE_DIR)
+            controller.address = usb_address(self._unit_serial)
+            if device == "xbox":
+                return rawusb.RawUsbTransport(controller, gamepads.XBOX_USB)
+            return usb.UsbTransport(controller, {
+                "dualsense": gamepads.DUALSENSE_USB,
+                "switch": switch.USB}.get(device) or usb.steam(self._unit_serial))
+        if device == "switch":
+            return switch_bluetooth.SwitchBluetooth(controller, STATE_DIR)
+        if device == "dualsense":
+            return switch_bluetooth.DualSenseBluetooth(controller, STATE_DIR)
         return bluetooth.BluetoothTransport(
-            self._controller, STATE_DIR, self._config.bluetooth_rate)
+            controller, STATE_DIR, self._config.bluetooth_rate,
+            gamepads.XBOX_BLUETOOTH if device == "xbox" else bluetooth.STEAM)
 
     def _switch(self, mode):
         self._busy = True

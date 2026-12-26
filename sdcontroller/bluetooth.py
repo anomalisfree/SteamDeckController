@@ -5,16 +5,21 @@ only (as the real controller), Valve's product ID and a short connection
 interval. Stopping the transport, or a reboot, restores the original.
 """
 
+import ctypes
+import hashlib
 import json
 import logging
 import os
 import re
 import shlex
+import socket
+import struct
 import subprocess
 import threading
 import time
+from dataclasses import dataclass
 
-from . import protocol as p
+from . import att, protocol as p
 from .dbus import Bus, DBusError, Variant
 from .i18n import Problem, message
 
@@ -40,6 +45,8 @@ DROPIN = DROPIN_DIR + "/sdcontroller.conf"
 
 PAIRING_SECONDS = 180
 INPUT, OUTPUT, FEATURE = 1, 2, 3
+_APPEARANCE = 0x03C4  # gamepad
+_SET_STATIC_ADDRESS = 0x002B  # of the kernel's management interface
 
 
 def _uuid(short):
@@ -48,14 +55,15 @@ def _uuid(short):
 
 # --- bluetoothd configuration -----------------------------------------------
 
-STEAM_CONFIG = {
-    "General": {
-        "Name": p.PRODUCT_NAME,
-        "DeviceID": "usb:%04X:%04X:0100" % (p.VENDOR_ID, p.PRODUCT_ID_BLE),
-        "ControllerMode": "le",
-        "JustWorksRepairing": "always",
-        "Privacy": "off",
-    },
+def low_energy_config(name, device_id):
+    return {
+        "General": {
+            "Name": name, "DeviceID": device_id, "ControllerMode": "le",
+            "JustWorksRepairing": "always", "Privacy": "off",
+        }, **_LINK}
+
+
+_LINK = {
     # Advertise every 30-50 ms: a PC scans for paired devices only now and then
     # and misses the default 1.28 s. Once connected: 7.5-11.25 ms between radio
     # events, no skipped ones, 4 s to give up.
@@ -63,6 +71,30 @@ STEAM_CONFIG = {
            "MinConnectionInterval": "6", "MaxConnectionInterval": "9",
            "ConnectionLatency": "0", "ConnectionSupervisionTimeout": "400"},
 }
+
+
+@dataclass(frozen=True)
+class LowEnergy:
+    """A controller as a host sees it over low energy."""
+
+    name: str
+    device_id: str
+    hosts_file: str
+    report_map: bytes
+    inputs: tuple   # (report ID, size)
+    outputs: tuple
+    state_report: int     # the one that is only worth sending while it is new
+    identity: str         # what its address and its pairings are kept under
+    feature: int = 0      # its ID, if there is one
+    old_hosts_file: str = ""  # of hosts that know it by the adapter's own address
+
+
+STEAM = LowEnergy(
+    name=p.PRODUCT_NAME, device_id="usb:%04X:%04X:0100" % (p.VENDOR_ID, p.PRODUCT_ID_BLE),
+    hosts_file="steam.json", old_hosts_file="hosts.json", identity="steam",
+    report_map=p.BLE_REPORT_MAP, inputs=p.BLE_INPUT_REPORTS,
+    outputs=p.BLE_OUTPUT_REPORTS, state_report=p.REPORT_STATE_BLE, feature=p.FEATURE_CONTROLLER)
+STEAM_CONFIG = low_energy_config(STEAM.name, STEAM.device_id)
 
 
 def make_config(original, settings=STEAM_CONFIG):
@@ -100,7 +132,8 @@ def _daemon_command():
     return " ".join(argv)
 
 
-def configure_daemon(settings=STEAM_CONFIG, arguments=""):
+def configure_daemon(settings=STEAM_CONFIG, arguments="", storage=None):
+    """storage: a directory for the pairings instead of bluetoothd's own."""
     restore_daemon(restart=False)
     try:
         with open(SYSTEM_CONF) as f:
@@ -114,6 +147,9 @@ def configure_daemon(settings=STEAM_CONFIG, arguments=""):
         f.write(make_config(original, settings))
     with open(DROPIN, "w") as f:
         f.write(f"[Service]\nExecStart=\nExecStart={command} -f {RUNTIME_CONF}{arguments}\n")
+        if storage:
+            os.makedirs(storage, mode=0o700, exist_ok=True)
+            f.write(f"BindPaths={storage}:/var/lib/bluetooth\n")
     _systemctl("daemon-reload")
     _systemctl("restart", "bluetooth")
 
@@ -130,6 +166,51 @@ def restore_daemon(restart=True):
             _systemctl("--no-block", "restart", "bluetooth")
     except (OSError, subprocess.SubprocessError) as e:
         log.warning("could not restore bluetoothd: %s", e)
+
+
+# --- addresses --------------------------------------------------------------
+#
+# A PC remembers a controller by its address: what it can do, and the key. Another
+# kind of controller under the same address confuses it, so each has its own.
+
+def separate_addresses(release=None):
+    """Older kernels advertise the adapter's address whatever they are told."""
+    version = re.match(r"(\d+)\.(\d+)", release or os.uname().release)
+    return bool(version) and (int(version[1]), int(version[2])) >= (6, 16)
+
+
+def make_address(adapter, identity):
+    """A static random address, always the same for a Deck and a kind of controller."""
+    digest = hashlib.sha256(f"{adapter} {identity}".encode()).digest()[:6]
+    return bytes((digest[0] | 0xC0,)) + digest[1:]
+
+
+def set_static_address(adapter, address):
+    """Six zero bytes: none. The adapter has to be off."""
+    with socket.socket(socket.AF_BLUETOOTH, socket.SOCK_RAW, socket.BTPROTO_HCI) as mgmt:
+        # Python cannot bind to the management channel before 3.14
+        libc = ctypes.CDLL(None, use_errno=True)
+        if libc.bind(mgmt.fileno(), struct.pack("<HHH", socket.AF_BLUETOOTH, 0xFFFF, 3), 6):
+            raise OSError(ctypes.get_errno(), "management channel")
+        mgmt.settimeout(3)
+        mgmt.send(struct.pack("<HHH", _SET_STATIC_ADDRESS, adapter, 6) + address[::-1])
+        while True:
+            answer = mgmt.recv(1024)
+            if len(answer) >= 9:
+                event, _, _, command, status = struct.unpack_from("<HHHHB", answer)
+                if event in (1, 2) and command == _SET_STATIC_ADDRESS:
+                    if status:
+                        raise OSError(f"static address: status {status}")
+                    return
+
+
+def keep_awake(adapter, on):
+    """A radio that has to wake up first may lose the first request of a PC."""
+    try:
+        with open(f"/sys/class/bluetooth/hci{adapter}/device/../power/control", "w") as f:
+            f.write("on" if on else "auto")
+    except OSError as e:
+        log.info("radio's power: %s", e)
 
 
 # --- GATT database ----------------------------------------------------------
@@ -149,26 +230,27 @@ class Attribute:
 class GattApplication:
     """HID, and the battery service hosts expect next to it."""
 
-    def __init__(self, controller):
+    def __init__(self, controller, kind=STEAM):
         self._controller = controller
         self.attributes = []
         self.inputs = {}
         self.services = {}
         hid = self._service(0x1812)
         self._characteristic(hid, 0x2A4E, ["read", "write-without-response"], b"\x01")
-        for report_id, size in p.BLE_INPUT_REPORTS:
+        for report_id, size in kind.inputs:
             self.inputs[report_id] = self._report(
                 hid, report_id, INPUT, ["encrypt-read", "notify"], value=bytes(size))
-        for report_id, size in p.BLE_OUTPUT_REPORTS:
+        for report_id, size in kind.outputs:
             self._report(hid, report_id, OUTPUT,
                          ["encrypt-read", "encrypt-write", "write-without-response"],
                          value=bytes(size),
                          write=lambda data, i=report_id: controller.output(i, data))
-        self._report(hid, p.FEATURE_CONTROLLER, FEATURE,
-                     ["encrypt-read", "encrypt-write", "write-without-response"],
-                     read=lambda: controller.feature_read().ljust(p.BLE_FEATURE_SIZE, b"\0"),
-                     write=controller.feature_write)
-        self._characteristic(hid, 0x2A4B, ["read"], p.BLE_REPORT_MAP)
+        if kind.feature:
+            self._report(hid, kind.feature, FEATURE,
+                         ["encrypt-read", "encrypt-write", "write-without-response"],
+                         read=lambda: controller.feature_read().ljust(p.BLE_FEATURE_SIZE, b"\0"),
+                         write=controller.feature_write)
+        self._characteristic(hid, 0x2A4B, ["read"], kind.report_map)
         # HID 1.11, no country, remote wake and normally connectable
         self._characteristic(hid, 0x2A4A, ["read"], b"\x11\x01\x00\x03")
         self._characteristic(hid, 0x2A4C, ["write-without-response"])
@@ -278,7 +360,8 @@ class BlueZ:
 
         bus.export(AGENT_PATH, self._serve_agent)
         self._export(bus)
-        self._power_on(deadline)
+        self._prepare(deadline)
+        self._power(True, deadline)
         # Our configuration already sets the name; only an alias the user chose
         # hides it, and only that one has to be remembered.
         alias = bus.get(BLUEZ, self._adapter, ADAPTER, "Alias")
@@ -296,11 +379,14 @@ class BlueZ:
         self._hosts &= self._paired_devices()
         self.set_pairing(not self._hosts)
 
-    def _power_on(self, deadline):
+    def _prepare(self, deadline):
+        """Before the adapter is used."""
+
+    def _power(self, on, deadline):
         """A restarted bluetoothd powers the adapter itself and is busy meanwhile."""
-        while not self._bus.get(BLUEZ, self._adapter, ADAPTER, "Powered"):
+        while bool(self._bus.get(BLUEZ, self._adapter, ADAPTER, "Powered")) != on:
             try:
-                self._set_adapter("Powered", Variant("b", True))
+                self._set_adapter("Powered", Variant("b", on))
             except DBusError as e:
                 if time.monotonic() > deadline or self._stop.is_set():
                     raise Problem("bt_power", detail=str(e)) from None
@@ -381,7 +467,7 @@ class BlueZ:
                 self._bus.call(BLUEZ, "/org/bluez", "org.bluez.AgentManager1",
                                "UnregisterAgent", "o", AGENT_PATH)
                 if original:
-                    self._set_adapter("Pairable", Variant("b", original["pairable"]))
+                    self._restore_pairable(original["pairable"])
                     if original["alias"] is not None:
                         self._set_adapter("Alias", Variant("s", original["alias"]))
                     os.unlink(self._adapter_file)
@@ -389,6 +475,15 @@ class BlueZ:
                 log.warning("Bluetooth cleanup: %s", e)
             self._bus.close()
         restore_daemon()
+
+    def _restore_pairable(self, value):
+        for attempt in range(10):  # it is busy while it still resets it
+            try:
+                return self._set_adapter("Pairable", Variant("b", value))
+            except DBusError as e:
+                if "Busy" not in str(e) or attempt == 9:
+                    raise
+                time.sleep(0.1)
 
     def _serve_agent(self, message):
         if message.member in ("Release", "Cancel"):
@@ -425,11 +520,20 @@ class BlueZ:
 
 
 class BluetoothTransport(BlueZ):
-    """The Steam Controller, over low energy."""
+    """A controller over low energy."""
 
     _needs = {ADAPTER, "org.bluez.GattManager1"}
 
-    def __init__(self, controller, state_dir, rate=250):
+    def __init__(self, controller, state_dir, rate=250, kind=STEAM):
+        self._kind = kind
+        self.alias, self.hosts_file, self._identity = kind.name, kind.hosts_file, kind.identity
+        old = kind.old_hosts_file
+        if not separate_addresses() or old and self._load(os.path.join(state_dir, old), []):
+            self._identity = None
+            self.hosts_file = old or self.hosts_file
+        self._storage = self._identity and os.path.join(state_dir, "bluetooth", self._identity)
+        self._listeners_file = os.path.join(state_dir, f"{self._identity}-listeners.json")
+        self._server = None  # ours, for an address bluetoothd does not serve
         super().__init__(controller, state_dir)
         self._interval = 1.0 / rate
         self._host = None
@@ -438,8 +542,20 @@ class BluetoothTransport(BlueZ):
     def set_rate(self, rate):
         self._interval = 1.0 / rate
 
+    def _configure(self):
+        configure_daemon(low_energy_config(self._kind.name, self._kind.device_id), "",
+                         self._storage)
+
+    def _prepare(self, deadline):
+        adapter = self._bus.get(BLUEZ, self._adapter, ADAPTER, "Address")
+        self._address = make_address(adapter, self._identity) if self._identity else bytes(6)
+        number = int(self._adapter.rsplit("hci", 1)[1])
+        keep_awake(number, True)
+        self._power(False, deadline)
+        set_static_address(number, self._address)
+
     def _export(self, bus):
-        self._app = GattApplication(self._controller)
+        self._app = GattApplication(self._controller, self._kind)
         bus.export(APP, self._serve_root)
         for attribute in self._app.attributes:
             bus.export(attribute.path, lambda m, a=attribute: self._serve_attribute(a, m))
@@ -448,10 +564,33 @@ class BluetoothTransport(BlueZ):
                        "member": "PropertiesChanged"}, self._properties_changed)
 
     def _register(self, bus):
-        bus.call(BLUEZ, self._adapter, "org.bluez.GattManager1", "RegisterApplication",
-                 "oa{sv}", APP, {})
+        if self._identity:
+            self._serve()
+        else:
+            bus.call(BLUEZ, self._adapter, "org.bluez.GattManager1", "RegisterApplication",
+                     "oa{sv}", APP, {})
         bus.call(BLUEZ, self._adapter, "org.bluez.LEAdvertisingManager1",
                  "RegisterAdvertisement", "oa{sv}", ADVERT_PATH, {})
+
+    def _serve(self):
+        self._close_server()
+        table = att.Table(self._app, self.alias, _APPEARANCE, self._kind.device_id)
+        self._server = att.Server(
+            att.listen(self._address), table,
+            lambda host: self._seen(f"{self._adapter}/dev_{host.replace(':', '_')}"),
+            self._refresh, self._load(self._listeners_file, {}),
+            lambda known: self._save(self._listeners_file, known))
+
+    def _close_server(self):
+        server, self._server = self._server, None
+        if server:
+            server.close()
+
+    def stop(self):
+        super().stop()
+        self._close_server()
+        if hasattr(self, "_adapter"):
+            keep_awake(int(self._adapter.rsplit("hci", 1)[1]), False)
 
     def _unregister(self):
         # Silence first: a PC that reconnects while our services vanish
@@ -501,8 +640,8 @@ class BluetoothTransport(BlueZ):
         properties = {
             "Type": Variant("s", "peripheral"),
             "ServiceUUIDs": Variant("as", [_uuid(0x1812), _uuid(0x180F)]),
-            "Appearance": Variant("q", 0x03C4),  # gamepad
-            "LocalName": Variant("s", p.PRODUCT_NAME),
+            "Appearance": Variant("q", _APPEARANCE),
+            "LocalName": Variant("s", self.alias),
             "Discoverable": Variant("b", True),
         }
         if message.member == "GetAll":
@@ -544,7 +683,7 @@ class BluetoothTransport(BlueZ):
         """Hold the Deck's controls exactly while a host listens to them."""
         with self._lock:
             listening = bool(self._host and not self._stop.is_set()
-                             and self._app.inputs[p.REPORT_STATE_BLE].notifying)
+                             and self._app.inputs[self._kind.state_report].notifying)
             if listening == self._active.is_set():
                 return
             if listening:
@@ -572,17 +711,24 @@ class BluetoothTransport(BlueZ):
             try:
                 if attribute.notifying:
                     self._notify(attribute, body)
-                if report_id == p.REPORT_BATTERY and body[1:2] != self._app.battery.value:
-                    self._app.battery.value = body[1:2]
+                if report_id == p.REPORT_BATTERY:
+                    level = body[1:2]
+                else:
+                    level = bytes((getattr(self._controller, "charge", self._app.battery.value[0]),))
+                if level != self._app.battery.value:
+                    self._app.battery.value = level
                     if self._app.battery.notifying:
-                        self._notify(self._app.battery, body[1:2])
+                        self._notify(self._app.battery, level)
             except OSError:
                 return
-            if report_id == p.REPORT_STATE_BLE:
+            if report_id == self._kind.state_report:
                 now = time.monotonic()
                 due = max(due + self._interval, now)
                 time.sleep(due - now)
 
     def _notify(self, attribute, value):
+        if self._server:
+            self._server.notify(attribute, value)
+            return
         self._bus.emit(attribute.path, PROPERTIES, "PropertiesChanged", "sa{sv}as",
                        CHARACTERISTIC, {"Value": Variant("ay", value)}, [])

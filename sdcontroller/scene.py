@@ -26,9 +26,10 @@ CENTER, SCALE = (640, 420), 0.56  # of the controller
 BLUE, WHITE, GREY, RED = (0.10, 0.62, 1), (0.93, 0.95, 0.97), (0.56, 0.61, 0.67), (1, 0.45, 0.40)
 PAD_X, PAD_Y, PAD_HALF, PAD_TILT = 232, 94, 120, math.radians(10)
 GUIDE_Y, GUIDE_R = -222, 45
-DEVICES = ("steam", "switch")
+DEVICES = {"steam": "Steam Controller", "xbox": "Xbox Controller", "dualsense": "DualSense",
+           "switch": "Switch Pro Controller"}
 
-TAB_W, TAB_H, TAB_Y = 145, 34, 50        # half sizes
+TAB_W, TAB_H, TAB_Y = 148, 34, 50        # half sizes
 CARD_W, CARD_H = 122, 42
 BUTTON_W, BUTTON_H, BUTTON_Y = 105, 33, 690
 COLUMNS = 146, 1134
@@ -44,8 +45,8 @@ def targets(view):
     for i, name in enumerate(DEVICES):
         x = 640 + (2 * i - len(DEVICES) + 1) * (TAB_W + 5)
         out["device_" + name] = x, TAB_Y, TAB_W, TAB_H
-    own = "buttons" if settings["device"] == "switch" else "grip"
-    columns = [(own, "start", "idle")]
+    own = {"steam": ("grip",), "switch": ("buttons",)}.get(settings["device"], ())
+    columns = [(*own, "start", "idle")]
     if view["brightness"] is not None:
         columns.append(("brightness", "dim", "dark"))
     for x, names in zip(COLUMNS, columns):
@@ -261,6 +262,29 @@ def _bumper(cr, side):
     cr.close_path()
 
 
+def _body(cr, outline, top, middle, bottom, bumper):
+    """A controller's shadow, shoulder buttons and front."""
+    cr.save()
+    cr.translate(0, 14)
+    outline(cr)
+    cr.set_source_rgba(0, 0, 0, 0.35)
+    cr.fill()
+    cr.restore()
+    for side in (-1, 1):
+        bumper(cr, side)
+        _raised(cr, -372, -240, 0.17)
+    outline(cr)
+    cr.set_source(_gradient(0, -338, 0, 404, (0, top), (0.5, middle), (1, bottom)))
+    cr.fill()
+
+
+def _edge(cr, outline):
+    outline(cr)
+    cr.set_line_width(3)
+    cr.set_source_rgba(1, 1, 1, 0.14)
+    cr.stroke()
+
+
 def _dpad(cr, x, y):
     long, wide = 90, 31
     corners = ((wide, -long), (wide, -wide), (long, -wide), (long, wide), (wide, wide),
@@ -366,19 +390,8 @@ def _pro_bumper(cr, side):
 
 def pro_controller(cr, player=False):
     """player: whether the light of the first player is on."""
-    cr.save()
-    cr.translate(0, 14)
-    _pro_outline(cr)
-    cr.set_source_rgba(0, 0, 0, 0.35)
-    cr.fill()
-    cr.restore()
-    for side in (-1, 1):
-        _pro_bumper(cr, side)
-        _raised(cr, -372, -240, 0.17)
-    _pro_outline(cr)
-    cr.set_source(_gradient(0, -338, 0, 404, (0, (0.215, 0.22, 0.23)), (0.5, (0.135, 0.14, 0.148)),
-                            (1, (0.075, 0.078, 0.085))))
-    cr.fill()
+    _body(cr, _pro_outline, (0.215, 0.22, 0.23), (0.135, 0.14, 0.148), (0.075, 0.078, 0.085),
+          _pro_bumper)
     cr.save()  # the grips are of another, lighter material
     _pro_outline(cr)
     cr.clip()
@@ -395,10 +408,7 @@ def pro_controller(cr, player=False):
         cr.set_source_rgba(0, 0, 0, 0.5)
         cr.stroke()
     cr.restore()
-    _pro_outline(cr)
-    cr.set_line_width(3)
-    cr.set_source_rgba(1, 1, 1, 0.14)
-    cr.stroke()
+    _edge(cr, _pro_outline)
 
     for x, y in _PRO_STICKS:
         _stick(cr, x, y)
@@ -433,6 +443,150 @@ def pro_controller(cr, player=False):
         cr.rectangle(-41 + 24 * i, 158, 10, 10)
         cr.set_source_rgb(*((0.45, 0.95, 0.45) if player and not i else (0.27, 0.28, 0.30)))
         cr.fill()
+
+
+# --- the Xbox controller
+
+_XBOX_RIGHT = ((130, -330, 225, -350, 320, -336), (430, -318, 490, -250, 520, -140),
+               (560, 0, 600, 140, 600, 250), (600, 350, 545, 404, 480, 395),
+               (420, 385, 392, 290, 335, 228), (295, 190, 250, 178, 180, 178))
+_XBOX_FACE_AT, _XBOX_DPAD, _XBOX_STICKS = (338, -150), (-172, 48), ((-338, -150), (172, 48))
+_XBOX_SMALL = {"view": (-78, -140), "menu": (78, -140), "share": (0, -88)}
+_XBOX_GUIDE = 0, -238
+_XBOX_COLORS = {"A": (0.45, 0.80, 0.35), "B": (0.92, 0.36, 0.32), "X": (0.35, 0.62, 0.95),
+                "Y": (0.95, 0.78, 0.30)}
+
+
+def _xbox_outline(cr):
+    _outline(cr, _XBOX_RIGHT, -330)
+
+
+def xbox_controller(cr, on=False):
+    _body(cr, _xbox_outline, (0.20, 0.205, 0.21), (0.125, 0.128, 0.133), (0.07, 0.072, 0.076),
+          _pro_bumper)
+    _edge(cr, _xbox_outline)
+    for x, y in _XBOX_STICKS:
+        _stick(cr, x, y)
+    _circle(cr, *_XBOX_DPAD, 104)
+    _raised(cr, _XBOX_DPAD[1] - 104, _XBOX_DPAD[1] + 104, 0.13)
+    _dpad(cr, *_XBOX_DPAD)
+    for name, dx, dy in _FACE:
+        button(cr, name, _XBOX_FACE_AT[0] + dx * 68, _XBOX_FACE_AT[1] + dy * 68, 36,
+               _XBOX_COLORS[name])
+    x, y = _XBOX_GUIDE
+    _circle(cr, x, y, GUIDE_R)
+    _raised(cr, y - GUIDE_R, y + GUIDE_R)
+    cr.set_line_width(9)
+    cr.set_line_cap(cairo.LineCap.ROUND)
+    cr.set_source_rgb(*(WHITE if on else (0.50, 0.52, 0.55)))
+    for side in (-1, 1):
+        cr.move_to(x - side * 17, y - 19)
+        cr.curve_to(x - side * 4, y - 9, x + side * 12, y + 8, x + side * 19, y + 21)
+    cr.stroke()
+    for name in ("view", "menu"):
+        x, y = _XBOX_SMALL[name]
+        _circle(cr, x, y, 22)
+        _raised(cr, y - 22, y + 22)
+    cr.set_line_width(3)
+    cr.set_line_cap(cairo.LineCap.BUTT)
+    cr.set_source_rgb(0.62, 0.65, 0.68)
+    x, y = _XBOX_SMALL["view"]
+    cr.rectangle(x - 10, y - 8, 13, 11)
+    cr.rectangle(x - 3, y - 2, 13, 11)
+    x, y = _XBOX_SMALL["menu"]
+    for dy in (-7, 0, 7):
+        cr.move_to(x - 10, y + dy)
+        cr.line_to(x + 10, y + dy)
+    cr.stroke()
+    x, y = _XBOX_SMALL["share"]
+    _pill(cr, x, y, 24, 12)
+    _raised(cr, y - 12, y + 12)
+
+
+# --- the DualSense
+
+_DS_RIGHT = ((200, -330, 330, -338, 400, -320), (480, -300, 515, -250, 535, -170),
+             (570, -20, 610, 140, 605, 270), (600, 365, 545, 410, 490, 395),
+             (430, 375, 398, 285, 345, 205), (318, 165, 280, 150, 200, 150))
+_DS_FACE_AT, _DS_DPAD, _DS_STICKS = (372, -158), (-372, -158), ((-172, 28), (172, 28))
+_DS_SMALL = {"create": (-240, -268), "options": (240, -268), "ps": (0, 25), "mute": (0, 92)}
+_DS_TOUCHPAD = 0, -205, 205, 100  # center, half sizes
+_DS_COLORS = {"Y": (0.25, 0.70, 0.60), "B": (0.86, 0.35, 0.38), "A": (0.38, 0.52, 0.86),
+              "X": (0.80, 0.45, 0.70)}
+
+
+def _ds_outline(cr):
+    _outline(cr, _DS_RIGHT, -330)
+
+
+def _white(cr, y0, y1):
+    """Fill the path as a white button on a white controller."""
+    cr.set_source(_gradient(0, y0, 0, y1, (0, (0.93, 0.94, 0.95)), (1, (0.76, 0.77, 0.79))))
+    cr.fill_preserve()
+    cr.set_line_width(3)
+    cr.set_source_rgba(0, 0, 0, 0.28)
+    cr.stroke()
+
+
+def dualsense(cr, on=False):
+    _body(cr, _ds_outline, (0.88, 0.89, 0.90), (0.78, 0.79, 0.81), (0.58, 0.59, 0.62), _pro_bumper)
+    cr.save()  # the black part around the sticks
+    _ds_outline(cr)
+    cr.clip()
+    cr.move_to(-230, -112)
+    cr.line_to(230, -112)
+    cr.curve_to(290, -90, 300, 80, 365, 240)
+    cr.line_to(-365, 240)
+    cr.curve_to(-300, 80, -290, -90, -230, -112)
+    cr.close_path()
+    cr.set_source(_gradient(0, -112, 0, 200, (0, (0.13, 0.133, 0.14)), (1, (0.06, 0.062, 0.068))))
+    cr.fill()
+    cr.restore()
+    _edge(cr, _ds_outline)
+    x, y, w, h = _DS_TOUCHPAD
+    _box(cr, x, y, w + 9, h + 9, 34)
+    cr.set_source_rgb(*(BLUE if on else (0.50, 0.51, 0.54)))
+    cr.fill()
+    _box(cr, x, y, w, h, 26)
+    _white(cr, y - h, y + h)
+    for x, y in _DS_STICKS:
+        _stick(cr, x, y)
+    for dx, dy in ((0, -1), (1, 0), (0, 1), (-1, 0)):
+        x, y = _DS_DPAD[0] + dx * 60, _DS_DPAD[1] + dy * 60
+        _box(cr, x, y, 28, 28, 9)
+        _white(cr, y - 28, y + 28)
+    for name, dx, dy in _FACE:
+        x, y = _DS_FACE_AT[0] + dx * 68, _DS_FACE_AT[1] + dy * 68
+        _circle(cr, x, y, 34)
+        _white(cr, y - 34, y + 34)
+        cr.set_line_width(4.5)
+        cr.set_line_join(cairo.LineJoin.MITER)
+        cr.set_line_cap(cairo.LineCap.BUTT)
+        cr.set_source_rgb(*_DS_COLORS[name])
+        if name == "B":
+            _circle(cr, x, y, 14)
+        elif name == "X":
+            cr.rectangle(x - 13, y - 13, 26, 26)
+        elif name == "Y":
+            for px, py in ((0, -17), (16, 11), (-16, 11)):
+                cr.line_to(x + px, y + py)
+            cr.close_path()
+        else:
+            for side in (-1, 1):
+                cr.move_to(x - side * 13, y - 13)
+                cr.line_to(x + side * 13, y + 13)
+        cr.stroke()
+    for name in ("create", "options"):
+        x, y = _DS_SMALL[name]
+        _box(cr, x, y, 9, 21, 9)
+        _white(cr, y - 21, y + 21)
+    x, y = _DS_SMALL["ps"]
+    _circle(cr, x, y, 26)
+    _raised(cr, y - 26, y + 26)
+    write(cr, "PS", x, y, 22, WHITE if on else (0.62, 0.65, 0.68), 800)
+    x, y = _DS_SMALL["mute"]
+    _pill(cr, x, y, 24, 12)
+    _raised(cr, y - 12, y + 12)
 
 
 def guide_glow(cr, light=1.0):
@@ -550,6 +704,13 @@ def _square(cr):
     _lit(cr)
 
 
+def _slim(w, h):
+    def draw(cr):
+        _box(cr, 0, 0, w, h, min(w, h))
+        _lit(cr)
+    return -w - 4, -h - 4, w + 4, h + 4, draw
+
+
 def _grip(side):
     def draw(cr):
         cr.move_to(side * 535, -112)
@@ -579,6 +740,11 @@ SPRITES = {  # name: left, top, right, bottom, how to draw it
     "shoulder_l": _shoulder(-1, _outline, _bumper), "shoulder_r": _shoulder(1, _outline, _bumper),
     "pro_shoulder_l": _shoulder(-1, _pro_outline, _pro_bumper),
     "pro_shoulder_r": _shoulder(1, _pro_outline, _pro_bumper),
+    "xbox_shoulder_l": _shoulder(-1, _xbox_outline, _pro_bumper),
+    "xbox_shoulder_r": _shoulder(1, _xbox_outline, _pro_bumper),
+    "ds_shoulder_l": _shoulder(-1, _ds_outline, _pro_bumper),
+    "ds_shoulder_r": _shoulder(1, _ds_outline, _pro_bumper),
+    "flat": _slim(24, 12), "upright": _slim(9, 21),
     "small": _disc(22), "home": _disc(26), "capture": (-25, -25, 25, 25, _square),
     "grip_l": _grip(-1), "grip_r": _grip(1), "pull": (-102, -10, 102, 10, _pull),
 }
@@ -593,14 +759,33 @@ _PRESSED = (
 )
 
 
-_PRO_PRESSED = (
-    *((bit, "arm", _PRO_DPAD[0] + dx * 60, _PRO_DPAD[1] + dy * 60) for bit, dx, dy in (
-        (B.UP, 0, -1), (B.DOWN, 0, 1), (B.LEFT, -1, 0), (B.RIGHT, 1, 0))),
-    (B.VIEW, "small", *_PRO_SMALL["minus"]), (B.MENU, "small", *_PRO_SMALL["plus"]),
-    (B.QAM, "capture", *_PRO_SMALL["capture"]), (B.STEAM, "home", *_PRO_SMALL["home"]),
-    (B.L1, "pro_shoulder_l", 0, 0), (B.R1, "pro_shoulder_r", 0, 0),
-)
-_PRO_TRIGGER = -404
+def _arms(x, y):
+    return tuple((bit, "arm", x + dx * 60, y + dy * 60) for bit, dx, dy in (
+        (B.UP, 0, -1), (B.DOWN, 0, 1), (B.LEFT, -1, 0), (B.RIGHT, 1, 0)))
+
+
+# The other controllers: buttons, center of A, B, X and Y, sticks, whether triggers are analog
+_LOOKS = {
+    "switch": ((
+        *_arms(*_PRO_DPAD), (B.VIEW, "small", *_PRO_SMALL["minus"]),
+        (B.MENU, "small", *_PRO_SMALL["plus"]), (B.QAM, "capture", *_PRO_SMALL["capture"]),
+        (B.STEAM, "home", *_PRO_SMALL["home"]),
+        (B.L1, "pro_shoulder_l", 0, 0), (B.R1, "pro_shoulder_r", 0, 0),
+    ), _PRO_FACE_AT, _PRO_STICKS, False),
+    "xbox": ((
+        *_arms(*_XBOX_DPAD), (B.VIEW, "small", *_XBOX_SMALL["view"]),
+        (B.MENU, "small", *_XBOX_SMALL["menu"]), (B.QAM, "flat", *_XBOX_SMALL["share"]),
+        (B.STEAM, "guide", *_XBOX_GUIDE),
+        (B.L1, "xbox_shoulder_l", 0, 0), (B.R1, "xbox_shoulder_r", 0, 0),
+    ), _XBOX_FACE_AT, _XBOX_STICKS, True),
+    "dualsense": ((
+        *_arms(*_DS_DPAD), (B.VIEW, "upright", *_DS_SMALL["create"]),
+        (B.MENU, "upright", *_DS_SMALL["options"]), (B.QAM, "flat", *_DS_SMALL["mute"]),
+        (B.STEAM, "home", *_DS_SMALL["ps"]),
+        (B.L1, "ds_shoulder_l", 0, 0), (B.R1, "ds_shoulder_r", 0, 0),
+    ), _DS_FACE_AT, _DS_STICKS, True),
+}
+_OTHER_TRIGGER = -404
 
 
 def _caps(state, places):
@@ -618,23 +803,36 @@ def _caps(state, places):
     return items
 
 
-def pro_live(state, layout="labels"):
-    """The same for the Pro Controller: what the console is told, so A may be another button."""
-    items = [(name, x, y, 1.0) for bit, name, x, y in _PRO_PRESSED if state.buttons & bit]
-    where = {name: (dx, dy) for name, dx, dy in (_PRO_FACE if layout == "labels" else _FACE)}
-    for name, (dx, dy) in where.items():
+def _other_live(state, settings):
+    """The same for the other controllers: what the host is told, so A may be another button."""
+    device = settings["device"]
+    buttons, (left, top), sticks, analog = _LOOKS[device]
+    items = [(name, x, y, 1.0) for bit, name, x, y in buttons if state.buttons & bit]
+    face = _PRO_FACE if device == "switch" and settings["buttons"] == "labels" else _FACE
+    for name, dx, dy in face:
         if state.buttons & getattr(B, name):
-            items.append(("face", _PRO_FACE_AT[0] + dx * 68, _PRO_FACE_AT[1] + dy * 68, 1.0))
+            items.append(("face", left + dx * 68, top + dy * 68, 1.0))
     for side, pull, click in ((-1, state.ltrigger, B.L2), (1, state.rtrigger, B.R2)):
-        if pull > PRESSED or state.buttons & click:
-            items.append(("pull", side * TRIGGER[0], _PRO_TRIGGER, 1.0))
-    return items + _caps(state, _PRO_STICKS)
+        part = round(pull / 32767 * 50) / 50 if analog else float(
+            pull > PRESSED or bool(state.buttons & click))
+        if part > 0:
+            items.append(("pull", side * TRIGGER[0], _OTHER_TRIGGER, part))
+    if device == "dualsense":  # each trackpad is one half of the touchpad
+        x, y, w, h = _DS_TOUCHPAD
+        for side, px, py, touch, click in (
+                (-1, state.lpad_x, state.lpad_y, B.LPAD_TOUCH, B.LPAD_CLICK),
+                (1, state.rpad_x, state.rpad_y, B.RPAD_TOUCH, B.RPAD_CLICK)):
+            if state.buttons & (touch | click):
+                items.append(("finger_click" if state.buttons & click else "finger",
+                              round(x + side * w / 2 + px / 32767 * (w / 2 - 14)),
+                              round(y - py / 32767 * (h - 14)), 1.0))
+    return items + _caps(state, sticks)
 
 
 def live(state, settings=None):
     """Where each sprite goes for a live.Live, as (name, x, y, visible part) tuples."""
-    if settings and settings["device"] == "switch":
-        return pro_live(state, settings["buttons"])
+    if settings and settings["device"] != "steam":
+        return _other_live(state, settings)
     items = [(name, x, y, 1.0) for bit, name, x, y in _PRESSED if state.buttons & bit]
     for side, pull in ((-1, state.ltrigger), (1, state.rtrigger)):
         part = round(pull / 32767 * 50) / 50
@@ -652,10 +850,10 @@ def live(state, settings=None):
     return items
 
 
-def button(cr, name, x, y, r):
+def button(cr, name, x, y, r, color=(0.80, 0.83, 0.86)):
     _circle(cr, x, y, r)
     _raised(cr, y - r, y + r)
-    write(cr, name, x, y, r * 1.15, (0.80, 0.83, 0.86), 700)
+    write(cr, name, x, y, r * 1.15, color, 700)
 
 
 def background(cr, width, height):
@@ -699,19 +897,22 @@ def _tabs(cr, places, view, lang):
         cr.save()  # the controller's silhouette
         cr.translate(x - w + 42, y)
         cr.scale(0.046, 0.046)
-        (_pro_outline if name == "switch" else _outline)(cr)
+        outline, sticks = {"steam": (_outline, ((-190, -140), (190, -140))),
+                           "xbox": (_xbox_outline, _XBOX_STICKS),
+                           "dualsense": (_ds_outline, ((-172, 0), (172, 0))),
+                           "switch": (_pro_outline, _PRO_STICKS)}[name]
+        outline(cr)
         cr.set_source_rgb(*(BLUE if chosen else GREY))
         cr.fill()
         cr.set_source_rgb(0.07, 0.10, 0.14)
-        for cx, cy, r in (((-338, -150, 92), (178, 60, 92)) if name == "switch"
-                          else ((-190, -140, 88), (190, -140, 88))):
-            _circle(cr, cx, cy, r)
+        for cx, cy in sticks:
+            _circle(cr, cx, cy, 90)
             cr.fill()
         cr.restore()
         room = 2 * w - 92
-        write(cr, text(f"ui_device_{name}", lang), x - w + 80, y - 10, 18, color, 700,
+        write(cr, DEVICES[name], x - w + 80, y - 10, 18, color, 700,
               align="left", fit=room)
-        write(cr, text(f"ui_for_{name}", lang), x - w + 80, y + 13, 14,
+        write(cr, text("ui_for_switch" if name == "switch" else "ui_for_steam", lang), x - w + 80, y + 13, 14,
               (0.62, 0.80, 0.95) if chosen else GREY, 500, align="left", fit=room)
 
 
@@ -787,6 +988,8 @@ def _side(cr, places, view, lang):
 
     percent, charging, hours = view["battery"]
     color = RED if percent <= 15 and not charging else WHITE
+    cr.save()
+    cr.translate(0, 722)
     _box(cr, 1226, 42, 20, 10, 4)
     cr.set_line_width(2)
     cr.set_source_rgb(*color)
@@ -807,6 +1010,7 @@ def _side(cr, places, view, lang):
     if hours is not None and not charging:
         whole, rest = divmod(round(hours * 60), 60)
         write(cr, text("ui_left", lang, h=whole, m=rest), left - 14, 42, 16, GREY, 500, align="right")
+    cr.restore()
 
 
 def _to_controller(cr):
@@ -848,8 +1052,6 @@ def still(cr, width, height, view, lang="en"):
     cr.translate(x, y)
     cr.scale(scale, scale)
     places, connected = targets(view), view["connected"]
-    write(cr, "STEAM DECK", 40, 40, 15, GREY, 700, spacing=3, align="left")
-    write(cr, "CONTROLLER", 40, 60, 15, GREY, 700, spacing=3, align="left")
     _tabs(cr, places, view, lang)
     if view["error"]:
         write(cr, text(view["error"], lang), 640, 124, 22, RED, 600, width=1160)
@@ -860,9 +1062,10 @@ def still(cr, width, height, view, lang="en"):
 
     cr.save()
     _to_controller(cr)
-    pro = view["settings"]["device"] == "switch"
-    if pro:
-        pro_controller(cr, connected)
+    device = view["settings"]["device"]
+    if device != "steam":
+        {"switch": pro_controller, "xbox": xbox_controller, "dualsense": dualsense}[device](
+            cr, connected)
     else:
         controller(cr, 1.0 if connected else 0.0)
         write(cr, "STEAM", 0, GUIDE_Y, 19, (0.80, 0.83, 0.86), 800)
@@ -870,10 +1073,10 @@ def still(cr, width, height, view, lang="en"):
             guide_glow(cr)
     if connected:  # what the front does not show: triggers and the buttons on the back
         for side in (-1, 1):
-            _pill(cr, side * TRIGGER[0], _PRO_TRIGGER if pro else TRIGGER[1], TRIGGER[2], 8)
+            _pill(cr, side * TRIGGER[0], TRIGGER[1] if device == "steam" else _OTHER_TRIGGER, TRIGGER[2], 8)
             cr.set_source_rgb(0.20, 0.22, 0.25)
             cr.fill()
-        for _, name, side, y in () if pro else _BACK:
+        for _, name, side, y in _BACK if device == "steam" else ():
             _pill(cr, side * 522, y, 38, 17)
             cr.set_line_width(2)
             cr.set_source_rgba(1, 1, 1, 0.16)

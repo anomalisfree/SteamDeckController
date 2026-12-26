@@ -2,7 +2,8 @@
 currently has a host attached.
 
 Emulated is what every kind of controller has in common; Controller is the
-Steam Controller. The Switch's one is in switch.py.
+Steam Controller. The Switch's one is in switch.py, those for Xbox and PlayStation
+are in gamepads.py.
 """
 
 import logging
@@ -33,7 +34,7 @@ _MAX_QUEUE = 64
 class Emulated:
     """Takes the Deck's controls while a host is attached. A kind of controller adds
     process() and tick() for the pad thread, and for the transports next_report(),
-    output(), feature_write() and feature_read()."""
+    output(), feature_write() and feature_get()."""
 
     finding = False
 
@@ -157,8 +158,8 @@ class Emulated:
     def feature_write(self, body):
         pass
 
-    def feature_read(self):
-        return b""
+    def feature_get(self, report_id, bluetooth=False):
+        """A feature report with its ID, or None if there is no such report."""
 
 
 class Controller(Emulated):
@@ -282,6 +283,11 @@ class Controller(Emulated):
 
     def feature_read(self):
         return self.channel.read()
+
+    def feature_get(self, report_id, bluetooth=False):
+        if report_id in (p.FEATURE_CONTROLLER, p.FEATURE_DONGLE):
+            return bytes((report_id,)) + self.feature_read()
+        return None
 
     def _apply(self, effect):
         if isinstance(effect, p.Rumble):

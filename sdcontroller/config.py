@@ -16,7 +16,7 @@ log = logging.getLogger(__name__)
 
 # What can be chosen in the window; the first choice is the default
 CHOICES = {
-    "device": ("steam", "switch"),    # the controller to be
+    "device": ("steam", "xbox", "dualsense", "switch"),  # the controller to be
     "buttons": ("labels", "places"),  # A on a Switch: the button called A, or the one in its place
     "grip": ("sticks", "always", "off"),
     "start": ("off", "last"),       # connect when the window opens
@@ -72,7 +72,7 @@ class Settings:
 
 
 def usb_address(serial):
-    """The address the wired Pro Controller gives as its own. Not the Deck's: the
+    """The address a wired controller gives as its own. Not the Deck's: a
     console must not take the wireless one for the same controller."""
     return b"\x02" + hashlib.sha256(serial.encode()).digest()[:5]
 

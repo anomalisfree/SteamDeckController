@@ -53,7 +53,9 @@ install -m 644 -o "$owner" -g "$owner" packaging/steamdeck-controller.desktop \
 ln -sfn "$target/sdcontroller-cli" "$home/.local/bin/sdcontroller"
 
 systemctl daemon-reload
-systemctl enable --now steamdeck-controller
+systemctl enable steamdeck-controller
+sync  # a crash in the next seconds would leave empty files
+systemctl start steamdeck-controller
 
 runuser -u "$owner" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$(id -u "$owner")" \
     DISPLAY="${DISPLAY:-:0}" "$target/sdcontroller-cli" steam || true

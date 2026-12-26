@@ -58,8 +58,6 @@ ENGLISH = {
     "sw_bt_pairing": "On the Switch, open Controllers → Change Grip/Order ({seconds} s)",
     "sw_bt_calling": "Calling your Switch…",
     "sw_bt_waiting": "Tap Bluetooth to connect to your Switch",
-    "ui_device_steam": "Steam Controller",
-    "ui_device_switch": "Switch Pro Controller",
     "ui_buttons": "A, B, X, Y buttons",
     "ui_buttons_labels": "As printed",
     "ui_buttons_places": "As placed on a Switch",
@@ -90,8 +88,7 @@ Bluetooth не включается: {detail}|Сначала включите Bl
 Подключите Deck к док-станции Switch USB-кабелем|Подключено к Switch по USB|Ожидание Switch|Включите проводную связь с Pro-контроллером в настройках контроллеров на Switch
 Подключено к Switch по Bluetooth
 На Switch откройте «Контроллеры» → «Изменить порядок» ({seconds} с)|Вызываем Switch…
-Нажмите Bluetooth, чтобы подключиться к Switch|Steam Controller|Switch Pro Controller
-Кнопки A, B, X, Y|По надписям|По местам, как на Switch|Сопряжение с новым Switch
+Нажмите Bluetooth, чтобы подключиться к Switch|Кнопки A, B, X, Y|По надписям|По местам, как на Switch|Сопряжение с новым Switch
 Для ПК|Для Nintendo Switch 1 и 2|Настройки|Экран Deck""",
     "uk": """Вимкнено|Перемикання…|Запуск…|Підключіть Deck до ПК кабелем USB-C
 Підключено до ПК через USB|Очікування ПК|USB-порт зайнятий іншим пристроєм
@@ -111,8 +108,7 @@ Bluetooth не вмикається: {detail}|Спершу увімкніть Bl
 Підключіть Deck до док-станції Switch USB-кабелем|Підключено до Switch через USB
 Очікування Switch|Увімкніть дротовий зв’язок із Pro-контролером у налаштуваннях контролерів на Switch|Підключено до Switch через Bluetooth
 На Switch відкрийте Controllers → Change Grip/Order ({seconds} с)|Викликаємо Switch…
-Натисніть Bluetooth, щоб підключитися до Switch|Steam Controller|Switch Pro Controller
-Кнопки A, B, X, Y|За написами|За місцями, як на Switch|Сполучити новий Switch
+Натисніть Bluetooth, щоб підключитися до Switch|Кнопки A, B, X, Y|За написами|За місцями, як на Switch|Сполучити новий Switch
 Для ПК|Для Nintendo Switch 1 і 2|Налаштування|Екран Deck""",
     "pl": """Wyłączone|Przełączanie…|Uruchamianie…|Podłącz Decka do komputera kablem USB-C
 Połączono z komputerem przez USB|Oczekiwanie na komputer|Port USB jest zajęty przez inne urządzenie
@@ -132,8 +128,7 @@ Jasność|Wygaś ekran|Dotknij, aby włączyć|Zostało {h} godz. {m} min
 Podłącz Decka do stacji dokującej Switcha kablem USB|Połączono ze Switchem przez USB
 Oczekiwanie na Switcha|Włącz komunikację przewodową kontrolera Pro w ustawieniach kontrolerów Switcha|Połączono ze Switchem przez Bluetooth
 Na Switchu otwórz Controllers → Change Grip/Order ({seconds} s)|Łączenie ze Switchem…
-Dotknij Bluetooth, aby połączyć się ze Switchem|Steam Controller|Switch Pro Controller
-Przyciski A, B, X, Y|Według napisów|Według miejsc, jak na Switchu|Sparuj nowego Switcha
+Dotknij Bluetooth, aby połączyć się ze Switchem|Przyciski A, B, X, Y|Według napisów|Według miejsc, jak na Switchu|Sparuj nowego Switcha
 Do komputera|Do Nintendo Switch 1 i 2|Ustawienia|Ekran Decka""",
     "de": """Aus|Wird umgeschaltet…|Wird gestartet…|Verbinde das Deck per USB-C-Kabel mit dem PC
 Per USB mit dem PC verbunden|Warten auf den PC|Der USB-Anschluss wird bereits verwendet
@@ -153,8 +148,7 @@ Helligkeit|Bildschirm ausschalten|Zum Einschalten berühren|Noch {h} h {m} min
 Verbinde das Deck per USB-Kabel mit der Switch-Station|Per USB mit der Switch verbunden
 Warten auf die Switch|Schalte in den Controller-Einstellungen der Switch die Kabelverbindung für den Pro Controller ein|Per Bluetooth mit der Switch verbunden
 Öffne auf der Switch Controller → Griff/Reihenfolge ändern ({seconds} s)|Switch wird gerufen…
-Tippe auf Bluetooth, um die Switch zu verbinden|Steam Controller
-Switch Pro Controller|Tasten A, B, X, Y|Wie beschriftet|Nach Lage wie bei der Switch
+Tippe auf Bluetooth, um die Switch zu verbinden|Tasten A, B, X, Y|Wie beschriftet|Nach Lage wie bei der Switch
 Neue Switch koppeln
 Für den PC|Für Nintendo Switch 1 und 2|Einstellungen|Bildschirm des Decks""",
     "fr": """Désactivé|Changement…|Démarrage…|Reliez le Deck au PC avec un câble USB-C
@@ -175,8 +169,7 @@ Luminosité|Éteindre l’écran|Touchez pour rallumer|Encore {h} h {m} min
 Reliez le Deck à la station de la Switch avec un câble USB|Connecté à la Switch en USB
 En attente de la Switch|Activez la communication filaire de la manette Pro dans les réglages des manettes de la Switch|Connecté à la Switch en Bluetooth
 Sur la Switch, ouvrez Manettes → Changer le style/l’ordre ({seconds} s)|Appel de la Switch…
-Touchez Bluetooth pour vous connecter à la Switch|Steam Controller|Switch Pro Controller
-Boutons A, B, X, Y|Selon les lettres|Selon la place, comme sur Switch|Associer une nouvelle Switch
+Touchez Bluetooth pour vous connecter à la Switch|Boutons A, B, X, Y|Selon les lettres|Selon la place, comme sur Switch|Associer une nouvelle Switch
 Pour PC|Pour Nintendo Switch 1 et 2|Réglages|Écran du Deck""",
     "es": """Apagado|Cambiando…|Iniciando…|Conecta la Deck al PC con un cable USB-C
 Conectado al PC por USB|Esperando al PC|Otro dispositivo está usando el puerto USB
@@ -196,8 +189,7 @@ Brillo|Apagar la pantalla|Tócala para encenderla|Quedan {h} h {m} min
 Conecta la Deck a la base de la Switch con un cable USB|Conectado a la Switch por USB
 Esperando a la Switch|Activa la comunicación por cable del mando Pro en los ajustes de mandos de la Switch|Conectado a la Switch por Bluetooth
 En la Switch, abre Mandos → Cambiar agarre/orden ({seconds} s)|Llamando a la Switch…
-Toca Bluetooth para conectar con la Switch|Steam Controller|Switch Pro Controller
-Botones A, B, X, Y|Según las letras|Según la posición en la Switch|Emparejar otra Switch
+Toca Bluetooth para conectar con la Switch|Botones A, B, X, Y|Según las letras|Según la posición en la Switch|Emparejar otra Switch
 Para PC|Para Nintendo Switch 1 y 2|Ajustes|Pantalla de la Deck""",
     "pt": """Desligado|Alternando…|Iniciando…|Conecte o Deck ao PC com um cabo USB-C
 Conectado ao PC por USB|Aguardando o PC|A porta USB está em uso por outro dispositivo
@@ -216,8 +208,7 @@ Desligar se não usado|Apagar tela sem toques|Nunca|Após {n} min
 Brilho|Apagar a tela|Toque para ligar|Restam {h} h {m} min
 Conecte o Deck à base do Switch com um cabo USB|Conectado ao Switch por USB|Aguardando o Switch|Ative a comunicação com fio do Pro Controller nas configurações de controles do Switch
 Conectado ao Switch por Bluetooth|No Switch, abra Controles → Mudar ordem ({seconds} s)
-Chamando o Switch…|Toque em Bluetooth para conectar ao Switch|Steam Controller
-Switch Pro Controller|Botões A, B, X, Y|Pelas letras|Pela posição, como no Switch|Parear um novo Switch
+Chamando o Switch…|Toque em Bluetooth para conectar ao Switch|Botões A, B, X, Y|Pelas letras|Pela posição, como no Switch|Parear um novo Switch
 Para PC|Para Nintendo Switch 1 e 2|Configurações|Tela do Deck""",
     "zh": """已关闭|正在切换…|正在启动…|请用 USB-C 线将 Deck 连接到电脑
 已通过 USB 连接到电脑|正在等待电脑|USB 端口正被其他设备使用
@@ -235,8 +226,7 @@ Para PC|Para Nintendo Switch 1 e 2|Configurações|Tela do Deck""",
 闲置时关闭|无触摸时熄屏|从不|{n} 分钟后
 亮度|关闭屏幕|触摸即可唤醒|剩余 {h} 小时 {m} 分钟
 请用 USB 线将 Deck 连接到 Switch 底座|已通过 USB 连接到 Switch|正在等待 Switch|请在 Switch 的控制器设置中开启 Pro 控制器的有线通信|已通过蓝牙连接到 Switch
-在 Switch 上打开“手柄”→“更改握法/顺序”（{seconds} 秒）|正在呼叫 Switch…|点按“蓝牙”以连接到 Switch|Steam Controller
-Switch Pro Controller|A、B、X、Y|按字母|按 Switch 上的位置|配对新的 Switch
+在 Switch 上打开“手柄”→“更改握法/顺序”（{seconds} 秒）|正在呼叫 Switch…|点按“蓝牙”以连接到 Switch|A、B、X、Y|按字母|按 Switch 上的位置|配对新的 Switch
 用于电脑|用于 Nintendo Switch 1 和 2|设置|Deck 屏幕""",
     "ja": """オフ|切り替え中…|起動中…|USB-C ケーブルで Deck を PC に接続してください
 USB で PC に接続済み|PC を待っています|USB ポートは別の機器が使用中です
@@ -255,7 +245,7 @@ Deck の内蔵コントローラーが見つかりません|バックグラウ�
 明るさ|画面をオフにする|タッチで点灯します|残り {h} 時間 {m} 分
 USB ケーブルで Deck を Switch のドックに接続してください|USB で Switch に接続済み|Switch を待っています|Switch のコントローラー設定で Pro コントローラーの有線通信をオンにしてください|Bluetooth で Switch に接続済み
 Switch で「コントローラー」→「持ちかた/順番を変える」を開いてください（{seconds} 秒）|Switch を呼び出し中…
-Bluetooth をタップすると Switch に接続します|Steam Controller|Switch Pro Controller|A・B・X・Y|表示どおり
+Bluetooth をタップすると Switch に接続します|A・B・X・Y|表示どおり
 Switch の配置どおり|新しい Switch とペアリング
 PC 用|Nintendo Switch 1・2 用|設定|Deck の画面""",
 }

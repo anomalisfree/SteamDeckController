@@ -1,5 +1,5 @@
 [Unit]
-Description=Steam Deck as a Steam Controller or a Switch Pro Controller
+Description=Steam Deck as a game controller
 After=bluetooth.service
 
 [Service]

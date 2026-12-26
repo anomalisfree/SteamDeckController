@@ -2,15 +2,17 @@
 
 Use your Steam Deck as a controller, over a USB cable or Bluetooth:
 
-- as a **Steam Controller (2026)** for your PC
+- as a **Steam Controller (2026)**, an **Xbox** controller or a **DualSense** for your PC
 - as a **Switch Pro Controller** for your Nintendo Switch
 
 The PC or the console sees the real controller: nothing has to be installed there.
+Xbox and PlayStation consoles are not supported, see [Limits](#limits).
 
 ![The app: choose a controller at the top and how to connect it at the bottom](docs/start.png)
 
-- Sticks, buttons, triggers, gyro, rumble and battery level with both controllers
-- For the PC also the trackpads with their haptics, analog triggers, L4/L5/R4/R5, the controller's
+- Sticks, buttons, triggers and rumble with every controller, gyro with all but the Xbox one
+- As a DualSense, the Deck's trackpads are its touchpad
+- As a Steam Controller also the trackpads with their haptics, analog triggers, L4/L5/R4/R5, the controller's
   own tunes, and audio streams for the haptic motors, played as notes
 - Steam can find it: *Ping* in Steam's controller settings makes the Deck ring and light up
 - Shows on the Deck which controls are in use, and how long its battery will last
@@ -48,13 +50,14 @@ app; turning it off, or a restart, brings them back.
 
 ### PC, over Bluetooth
 
-1. If the Deck is already paired with this PC, remove it there first.
-2. Tap **Bluetooth** in the app. The first time, pairing opens for three minutes; later,
+1. Tap **Bluetooth** in the app. The first time, pairing opens for three minutes; later,
    *Pair a new PC* opens it again.
-3. On the PC, add the Bluetooth device **Steam Controller**.
+2. On the PC, add the Bluetooth device **Steam Controller**, **Xbox Wireless Controller** or
+   **DualSense Wireless Controller**.
 
-From then on the PC reconnects by itself. If it no longer connects, or connects without any input,
-remove *Steam Controller* from the PC's Bluetooth devices and pair again.
+Each controller is a separate device for the PC: pair each one once, then switch between them in
+the app. The PC reconnects by itself. If it no longer connects, or connects without any input,
+remove that controller from the PC's Bluetooth devices and pair again.
 
 ### Nintendo Switch, over Bluetooth
 
@@ -87,7 +90,7 @@ The Deck's USB-C port has to be allowed to act as a device, once:
 Tap a setting to change it:
 
 - **A, B, X, Y buttons** (Switch): as printed on the Deck, or as placed on a Switch controller.
-- **Holding the grips** (PC): what the PC is told about the grip sensors, which the Deck does not have.
+- **Holding the grips** (Steam Controller): what the PC is told about the grip sensors, which the Deck does not have.
   *When touched*: a finger on a stick or trackpad counts as holding that side.
 - **When the app opens:** wait, or connect the way you did last time.
 - **Turn off if unused:** gives the controls back after a time without input, so the Deck can sleep.
@@ -117,7 +120,7 @@ More settings, with explanations, are in `/etc/steamdeck-controller.conf`. For e
 
 ```
 ~/.local/bin/sdcontroller usb | bluetooth | pair | off | status
-~/.local/bin/sdcontroller controller steam | switch
+~/.local/bin/sdcontroller controller steam | xbox | dualsense | switch
 journalctl -u steamdeck-controller -f
 ```
 
@@ -125,11 +128,23 @@ Remove the app with `sudo /opt/steamdeck-controller/uninstall.sh`.
 
 ## Limits
 
+Xbox and PlayStation consoles:
+
+- The Xbox and DualSense controllers are for PCs only. These consoles ask a controller to prove
+  that it is licensed, which takes a chip that the Deck does not have. Xbox consoles also have no
+  Bluetooth.
+
 Nintendo Switch:
 
 - Tested with the first Switch, over Bluetooth and USB. The Switch 2 is not tested yet.
 - No amiibo: the Deck cannot read them.
 - The trackpads and L4/L5/R4/R5 do nothing, as the Pro Controller does not have them.
+
+Xbox controller and DualSense, on a PC:
+
+- Tested with Windows 11, over USB and Bluetooth.
+- Over USB the Xbox controller is a wired Xbox 360 one, which games know just as well.
+- No adaptive triggers, speaker or microphone of the DualSense: the Deck has nothing like them.
 
 Steam Controller:
 
@@ -146,8 +161,8 @@ Steam Controller:
 ## How it works
 
 A small root service takes the Deck's built-in controller from the kernel while a PC is attached.
-It presents a USB HID gadget through FunctionFS, or Bluetooth HID through BlueZ (over GATT for the
-PC, classic for the Switch), with the reports of the real controller. The app talks to it over a local socket that only you can use.
+It presents a USB HID gadget through FunctionFS (raw gadget as an Xbox controller), or Bluetooth HID through BlueZ (over GATT as a
+Steam or Xbox controller, classic as a DualSense or Switch Pro Controller), with the reports of the real controller. The app talks to it over a local socket that only you can use.
 Everything is plain Python from the standard library, plus GTK 4 for the window; SteamOS already
 has both, so nothing is added to the system image.
 
@@ -164,6 +179,7 @@ Windecks and [sc26re](https://github.com/mwdmwd/sc26re); for the Switch
 [NXBT](https://github.com/Brikwerk/nxbt) and
 [MissionControl](https://github.com/ndeadly/MissionControl).
 
-This is an unofficial project, not affiliated with or endorsed by Valve or Nintendo. Steam, Steam Deck
+This is an unofficial project, not affiliated with or endorsed by Valve, Nintendo,
+Microsoft or Sony. Steam, Steam Deck
 and Steam Controller are trademarks of Valve Corporation, Nintendo Switch is a trademark of
-Nintendo. The controllers' USB identifiers are used only for compatibility. [MIT license](LICENSE).
+Nintendo, Xbox of Microsoft, DualSense and PlayStation of Sony. The controllers' USB identifiers are used only for compatibility. [MIT license](LICENSE).

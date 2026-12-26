@@ -34,7 +34,7 @@ class Identity:
     release: int
     manufacturer: str
     name: str
-    serial: str
+    serial: str                       # Windows does not start a gadget without one
     report_descriptor: bytes
 
 
@@ -229,8 +229,8 @@ class UsbTransport:
                 descriptor = self._identity.report_descriptor
                 answer = {0x22: descriptor, 0x21: hid_descriptor(descriptor)}.get(kind)
             elif request_type == 0xA1 and request == _GET_REPORT:
-                if kind == _FEATURE and report_id in (p.FEATURE_CONTROLLER, p.FEATURE_DONGLE):
-                    answer = bytes((report_id,)) + self._controller.feature_read()
+                if kind == _FEATURE:
+                    answer = self._controller.feature_get(report_id)
             elif request_type == 0xA1 and request == _GET_IDLE:
                 answer = b"\0"
             elif request_type == 0xA1 and request == _GET_PROTOCOL:

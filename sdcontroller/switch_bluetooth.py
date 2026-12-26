@@ -1,5 +1,5 @@
-"""Wireless transport of the Pro Controller: classic Bluetooth HID, as a Switch
-expects it.
+"""Classic Bluetooth HID: the wireless transport of the Pro Controller, as a Switch
+expects it, and of the DualSense.
 
 BlueZ pairs and announces the service; the two HID channels are served here, so
 bluetoothd runs without its plugins, one of which would take these channels.
@@ -7,13 +7,14 @@ bluetoothd runs without its plugins, one of which would take these channels.
 
 import errno
 import logging
+import os
 import select
 import socket
 import struct
 import threading
 import time
 
-from . import switch
+from . import gamepads, switch
 from .bluetooth import ADAPTER, BLUEZ, BlueZ, configure_daemon
 from .dbus import DBusError, Variant
 from .i18n import message
@@ -24,18 +25,23 @@ CONTROL, INTERRUPT = 17, 19  # L2CAP channels of HID
 GAMEPAD_CLASS = 0x002508
 PROFILE_PATH = "/sdcontroller_hid"
 PROFILE_UUID = "00001000-0000-1000-8000-00805f9b34fb"
-CONFIG = {"General": {
-    "Name": switch.NAME, "Class": "0x000508", "DeviceID": "usb:057E:2009:0001",
-    "ControllerMode": "bredr", "JustWorksRepairing": "always", "FastConnectable": "true",
-    "DiscoverableTimeout": "0",
-}}
+
+
+def classic_config(name, device_id):
+    return {"General": {
+        "Name": name, "Class": "0x000508", "DeviceID": device_id,
+        "ControllerMode": "bredr", "JustWorksRepairing": "always", "FastConnectable": "true",
+        "DiscoverableTimeout": "0",
+    }}
+
 
 _SOL_BLUETOOTH, _BT_SECURITY, _MEDIUM = 274, 4, 2
 _ATTEMPTS = 4  # to reach a console; each takes up to 5 s
 
 
-def service_record():
-    """What a Pro Controller tells about its service."""
+def service_record(report_map=switch.BLUETOOTH_REPORT_MAP,
+                   names=("Wireless Gamepad", "Gamepad", "Nintendo")):
+    """What a controller tells about its service."""
     def sequence(*items):
         return f"<sequence>{''.join(items)}</sequence>"
 
@@ -51,13 +57,13 @@ def service_record():
     yes, no = '<boolean value="true"/>', '<boolean value="false"/>'
     channels = [sequence(sequence(uuid(0x0100), number(psm)), sequence(uuid(0x0011)))
                 for psm in (CONTROL, INTERRUPT)]
-    report_map = f'<text encoding="hex" value="{switch.BLUETOOTH_REPORT_MAP.hex()}"/>'
+    report_map = f'<text encoding="hex" value="{report_map.hex()}"/>'
     attributes = {
         0x0001: sequence(uuid(0x1124)), 0x0004: channels[0], 0x0005: sequence(uuid(0x1002)),
         0x0006: sequence(number(0x656E), number(0x006A), number(0x0100)),
         0x0009: sequence(sequence(uuid(0x1124), number(0x0101))),
         0x000D: sequence(channels[1]),
-        0x0100: string("Wireless Gamepad"), 0x0101: string("Gamepad"), 0x0102: string("Nintendo"),
+        0x0100: string(names[0]), 0x0101: string(names[1]), 0x0102: string(names[2]),
         0x0201: number(0x0111), 0x0202: number(0x08, 8), 0x0203: number(0x21, 8),
         0x0204: yes, 0x0205: yes, 0x0206: sequence(sequence(number(0x22, 8), report_map)),
         0x0207: sequence(sequence(number(0x0409), number(0x0100))),
@@ -108,9 +114,13 @@ def _set_class(adapter):
 class SwitchBluetooth(BlueZ):
     alias = switch.NAME
     hosts_file = "switch.json"
+    device_id = "usb:057E:2009:0001"
+    replaceable = switch.IN_STATE,  # reports not worth sending late
+    identity = None  # its pairings are among the Deck's own
 
     def __init__(self, controller, state_dir):
         super().__init__(controller, state_dir)
+        self._storage = self.identity and os.path.join(state_dir, "bluetooth", self.identity)
         self._link = threading.Lock()
         self._channels = None  # (control, interrupt) of the connected console
         self._calls = threading.Event()
@@ -145,7 +155,11 @@ class SwitchBluetooth(BlueZ):
     # --- BlueZ
 
     def _configure(self):
-        configure_daemon(CONFIG, " --noplugin=*")
+        configure_daemon(classic_config(self.alias, self.device_id), " --noplugin=*",
+                         self._storage)
+
+    def _record(self):
+        return service_record()
 
     def _export(self, bus):
         bus.export(PROFILE_PATH, lambda m: None)
@@ -155,7 +169,7 @@ class SwitchBluetooth(BlueZ):
         self._controller.address = bytes.fromhex(address.replace(":", ""))
         bus.call(BLUEZ, "/org/bluez", "org.bluez.ProfileManager1", "RegisterProfile", "osa{sv}",
                  PROFILE_PATH, PROFILE_UUID, {
-                     "ServiceRecord": Variant("s", service_record()),
+                     "ServiceRecord": Variant("s", self._record()),
                      "Role": Variant("s", "server"),
                      "RequireAuthentication": Variant("b", False),
                      "RequireAuthorization": Variant("b", False)})
@@ -304,7 +318,7 @@ class SwitchBluetooth(BlueZ):
                         interrupt.send(data)
                         break
                     except BlockingIOError:
-                        if report[0] == switch.IN_STATE:
+                        if report[0] in self.replaceable:
                             break
                         time.sleep(0.004)  # an answer has to arrive
             except (OSError, ValueError):
@@ -345,12 +359,33 @@ class SwitchBluetooth(BlueZ):
             if data[0] & 15 == 5:  # forget each other
                 raise ConnectionResetError(errno.ECONNRESET, "unplugged")
         elif kind == 5:  # SET_REPORT
-            if len(data) > 2:
+            if len(data) > 2 and data[0] & 3 == 2:
                 self._controller.output(data[1], data[2:])
             control.send(b"\x00")
+        elif kind == 4:  # GET_REPORT
+            report = self._controller.feature_get(data[1], bluetooth=True) \
+                if data[0] & 3 == 3 and len(data) > 1 else None
+            control.send(b"\xa3" + report if report else b"\x02")  # no such report
         elif kind == 6:  # GET_PROTOCOL
             control.send(b"\xa0\x01")
         elif kind == 7:  # SET_PROTOCOL
             control.send(b"\x00")
         elif kind != 0:
             control.send(b"\x03")  # not supported
+
+
+class DualSenseBluetooth(SwitchBluetooth):
+    """The same for a PC. The DualSense calls the PC it knows, too."""
+
+    alias = gamepads.DUALSENSE_NAME
+    hosts_file = "dualsense.json"
+    identity = "dualsense"
+    device_id = "usb:054C:0CE6:0100"
+    replaceable = gamepads.DS_IN, gamepads.DS_IN_BLUETOOTH
+
+    def _record(self):
+        return service_record(gamepads.DUALSENSE_REPORT_MAP, (
+            "Wireless Controller", "Game Controller", "Sony Interactive Entertainment"))
+
+    def _update_message(self):
+        BlueZ._update_message(self)

@@ -1,3 +1,4 @@
+import os
 import socket
 import tempfile
 import threading
@@ -133,6 +134,8 @@ def wait(condition, timeout=3):
 
 
 class Transport(unittest.TestCase):
+    separate = False
+
     def setUp(self):
         self.bluez = FakeBluez()
         self.addCleanup(self.bluez.sock.close)
@@ -140,11 +143,15 @@ class Transport(unittest.TestCase):
         self.pad = FakePad()
         self.pad.sample = PadState(buttons=p.Buttons.A, lx=123)
         self.controller = Controller("F1", "M1", self.pad, lambda: (55, False, 0))
+        self.addresses = []
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         real = dbus.Bus
         for name, value in (("configure_daemon", lambda *a: None), ("restore_daemon", lambda: None),
-                            ("Bus", lambda: real(self.bluez.client))):
+                            ("Bus", lambda: real(self.bluez.client)),
+                            ("separate_addresses", lambda: self.separate),
+                            ("keep_awake", lambda *a: None),
+                            ("set_static_address", lambda *a: self.addresses.append(a))):
             patch = mock.patch.object(bt, name, value)
             patch.start()
             self.addCleanup(patch.stop)
@@ -225,6 +232,24 @@ class Transport(unittest.TestCase):
         self.assertEqual(self.bluez.properties["Alias"].value, "steamdeck")
         self.assertTrue(self.bluez.properties["Pairable"].value)
 
+    def test_every_kind_has_its_own_address_and_pairings(self):
+        from sdcontroller import gamepads
+        self.assertEqual(self.addresses, [(0, bytes(6))])
+        address = bt.make_address("A", "steam")
+        self.assertEqual((len(address), address[0] & 0xC0), (6, 0xC0))
+        make = lambda kind=bt.STEAM: bt.BluetoothTransport(self.controller, folder, 125, kind)
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.object(bt, "separate_addresses", lambda: True):
+            steam, xbox = make(), make(gamepads.XBOX_BLUETOOTH)
+            self.assertNotEqual(steam._storage, xbox._storage)
+            self.assertNotEqual(*(bt.make_address("A", t._identity) for t in (steam, xbox)))
+            with mock.patch.object(bt, "separate_addresses", lambda: False):
+                self.assertEqual((make()._storage, make()._hosts_file[-10:]), (None, "hosts.json"))
+            # PCs paired with an older version know the adapter's address
+            bt.BlueZ._save(os.path.join(folder, "hosts.json"), [HOST])
+            self.assertEqual((make()._storage, make()._hosts), (None, {HOST}))
+            self.assertTrue(make(gamepads.XBOX_BLUETOOTH)._storage)
+
     def test_pairing_window(self):
         self.assertTrue(self.t.pairing)
         ask = lambda: self.bluez.ask(bt.AGENT_PATH, bt.AGENT, "RequestAuthorization", "o", HOST)
@@ -234,6 +259,21 @@ class Transport(unittest.TestCase):
 
 
 class DaemonConfig(unittest.TestCase):
+    def test_kernels(self):
+        for release, new in (("6.11.11-valve12-1-neptune-611", False), ("6.16.12-valve", True),
+                             ("7.2.15-valve-stable3.9", True), ("x", False)):
+            self.assertEqual(bt.separate_addresses(release), new)
+
+    def test_storage(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.multiple(
+                bt, DROPIN=folder + "/d.conf", DROPIN_DIR=folder, RUNTIME=folder,
+                RUNTIME_CONF=folder + "/c", _systemctl=mock.DEFAULT,
+                _daemon_command=lambda: "bluetoothd"):
+            bt.configure_daemon({}, "", folder + "/keys")
+            with open(folder + "/d.conf") as f:
+                self.assertIn(f"\nBindPaths={folder}/keys:/var/lib/bluetooth\n", f.read())
+            self.assertTrue(os.path.isdir(folder + "/keys"))
+
     def test_overrides(self):
         text = bt.make_config("[General]\nName = X\n#ControllerMode = dual\nFastConnectable=true\n"
                               "\n[Policy]\nAutoEnable=true\n")
