@@ -1,4 +1,5 @@
 import math
+import os
 import re
 import socket
 import struct
@@ -139,6 +140,39 @@ class Console(unittest.TestCase):
                 found = [-v for v in found]
             for a, b in zip(found, expected):
                 self.assertAlmostEqual(a, b, delta=0.001)
+
+    def test_console_that_does_not_want_the_cable(self):
+        for command, released in ((5, False), (1, False), (2, False), (4, False), (5, True),
+                                  (3, True), (2, True), (4, False)):
+            if released:
+                self.c.process(PadState(buttons=B.STEAM))
+                self.c.process(PadState())
+            self.c.output(0x80, bytes((command,)))
+            self.assertEqual(self.c.released, released)
+        while (report := self.c.next_report(0))[0] != 0x30:
+            pass
+        self.assertEqual(report[1][2:5], bytes(3))  # nothing pressed meanwhile arrives late
+
+    @unittest.skipUnless(hasattr(socket, "AF_BLUETOOTH") and os.name == "posix", "needs Linux")
+    def test_app_says_which_setting_is_missing(self):
+        from sdcontroller.service import Service
+        service = object.__new__(Service)
+        service._controllers, service._controller = {"switch": self.c}, self.c
+        cable = mock.Mock(connected=True, message={"key": "usb_connected"})
+        cable.name = "usb"
+        for command, key in ((4, "sw_usb_connected"), (5, "sw_usb_wired"), (4, "sw_usb_connected")):
+            self.c.output(0x80, bytes((command,)))
+            self.assertEqual(service._message(cable)["key"], key)
+
+    def test_log_shows_the_conversation_but_no_address(self):
+        with self.assertLogs("sdcontroller.switch", "INFO") as logs:
+            for command in (5, 1, 2, 4, 5):
+                self.c.output(0x80, bytes((command,)))
+            self.c.output(0x01, bytes(9) + b"\x01\x01\xaa\xbb\xcc\xdd\xee\xff")
+        said = " | ".join(record.getMessage() for record in logs.records)
+        self.assertIn("80 05 | console: 80 01 | console: 80 02 | console: 80 04 | console: 80 05", said)
+        self.assertIn("subcommand 01 01", said)
+        self.assertNotIn("aa", said)
 
     def test_battery(self):
         self.ask(0x02)

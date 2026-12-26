@@ -128,9 +128,16 @@ class Service:
         transport = self._transport
         return hasattr(transport, "reconnect") and not transport.connected
 
+    def _released(self, transport):
+        """A Switch uses the cable for the controls only if its settings allow it."""
+        return transport.name == "usb" and transport.connected \
+            and getattr(self._controller, "released", False)
+
     def _message(self, transport):
         if self._controller.finding:
             return message("finding")
+        if self._released(transport):
+            return message("sw_usb_wired")
         said = transport.message
         console = "sw_" + said["key"]  # the text for a console, if it differs
         return {**said, "key": console} if self._controller is self._controllers["switch"] \
@@ -141,7 +148,7 @@ class Service:
         return {
             "mode": self._mode,
             "busy": self._busy,
-            "connected": bool(transport and transport.connected),
+            "connected": bool(transport and transport.connected and not self._released(transport)),
             "pairing": bool(getattr(transport, "pairing", False)),
             "finding": self._controller.finding,
             "message": self._message(transport) if transport

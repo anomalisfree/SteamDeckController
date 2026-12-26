@@ -77,6 +77,8 @@ The Deck's USB-C port has to be allowed to act as a device, once:
 2. Setup Utility → Advanced → USB Configuration → **USB Dual Role Device: DRD**.
 3. Save and start the Deck, connect it to the PC or the Switch dock with a USB data cable, and tap
    **USB cable**.
+4. For the Switch, turn on *Pro Controller Wired Communication* in its System Settings →
+   Controllers and Sensors. Otherwise it uses the cable only for charging and pairing.
 
 ## In the app
 
@@ -125,7 +127,7 @@ Remove the app with `sudo /opt/steamdeck-controller/uninstall.sh`.
 
 Nintendo Switch:
 
-- Tested over Bluetooth with the first Switch. The USB cable and the Switch 2 are not tested yet.
+- Tested with the first Switch, over Bluetooth and USB. The Switch 2 is not tested yet.
 - No amiibo: the Deck cannot read them.
 - The trackpads and L4/L5/R4/R5 do nothing, as the Pro Controller does not have them.
 

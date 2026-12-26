@@ -241,6 +241,9 @@ class _Motor:
 
 # --- the controller
 
+_TRACE = 150  # lines in the log for one connection
+
+
 class ProController(Emulated):
     def __init__(self, address, pad, battery, on_release=None, on_activity=None, show=None,
                  layout="labels", clock=time.monotonic):
@@ -260,9 +263,19 @@ class ProController(Emulated):
         self._introduced = False  # the console knows what we are
         self._fast_at = None      # when to stop being slow; None: nobody has spoken yet
         self._usb = False
+        self.released = False     # the console only charged and paired over the cable
         self._streaming = True
         self._due = 0.0
+        self._traced = 0          # lines in the log about this connection
+        self._states = 0          # reports with the state sent
+        self._pressed = False     # one of them had a button
         self.player = 0
+
+    def _trace(self, text, *arguments):
+        """The conversation in its order: where it ends shows what a console dislikes."""
+        if self._traced < _TRACE:
+            self._traced += 1
+            log.info("console: " + text, *arguments)
 
     # --- Deck -> console
 
@@ -307,6 +320,9 @@ class ProController(Emulated):
                 now = self._clock()
                 if self._streaming and (bluetooth or self._usb) and now >= self._due:
                     self._due = max(self._due + self._pace(now), now)
+                    self._states += 1
+                    if self._states in (1, 100, 1000):
+                        self._trace("%d reports sent", self._states)
                     return IN_STATE, (self._body(now) + self._motion_data()).ljust(size, b"\0")
                 wait = (self._due if self._streaming and (bluetooth or self._usb) else end) - now
                 if now >= end:
@@ -333,8 +349,11 @@ class ProController(Emulated):
         buttons, self._latched = self._latched, 0
         pressed = p.PadState(buttons=state.buttons | buttons, ltrigger=state.ltrigger,
                              rtrigger=state.rtrigger)
-        return (bytes((timer, self._level | (1 if self._usb else 0)))
-                + encode_buttons(pressed, self.layout)
+        encoded = encode_buttons(pressed, self.layout)
+        if any(encoded) and not self._pressed:
+            self._pressed = True
+            self._trace("first button %s", encoded.hex(" "))
+        return (bytes((timer, self._level | (1 if self._usb else 0))) + encoded
                 + encode_stick(state.lx, state.ly) + encode_stick(state.rx, state.ry) + b"\x09")
 
     def _motion_data(self):
@@ -371,8 +390,8 @@ class ProController(Emulated):
             for motor, data in zip(self._motors, (body[1:5], body[5:9])):
                 motor.set(decode_rumble(data), now)
             if report_id == OUT_COMMAND and len(body) >= 10:
-                # The kind of motion data is worth knowing, too
-                self._note(report_id, body[9:11 if body[9] == 0x40 else 10], body)
+                # Of the arguments only the first: when pairing, the console's address follows
+                self._trace("subcommand %s", body[9:11].hex(" "))
                 if self._fast_at is None:
                     self._fast_at = now + _SETUP_SECONDS
                     self._due = 0.0
@@ -381,14 +400,16 @@ class ProController(Emulated):
             self._note(report_id, body[:1], body)
 
     def _usb_command(self, command):
-        self._note(OUT_USB, bytes((command,)), bytes((command,)))
+        self._trace("80 %02x", command)
         if command == 1:
             self._answer(IN_USB, b"\x01\x00\x03" + self.address[::-1])
         elif command in (2, 3):
             self._answer(IN_USB, bytes((command,)))
         elif command in (4, 5):
             with self._ready:
+                self.released = self._usb and command == 5
                 self._usb = command == 4
+                self._latched = 0  # what was pressed while nobody listened
                 self._introduced = self._introduced or self._usb
                 self._ready.notify()
 
